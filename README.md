@@ -243,7 +243,7 @@ xcodebuild test -project VikunjaWidget.xcodeproj -scheme VikunjaWidgetApp \
 
 ## Bugs & Feedback
 
-In the app: **Settings → Report a Bug**, which lets you attach a diagnostic log (readable in full before you send it). Or email scottsapps at protonmail dot com.
+In the app: **Settings → Report a Bug**, which lets you attach a diagnostic log (readable in full before you send it). Or email scottsapps at kagimail dot com.
 
 ## Support
 

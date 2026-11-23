@@ -13,7 +13,7 @@ import UniformTypeIdentifiers
 /// platforms need entirely different presentation paths. `BugReportSheet`
 /// just calls this; it has no platform conditionals of its own beyond sizing.
 enum BugReportMail {
-    static let supportAddress = "scottsapps@protonmail.com"
+    static let supportAddress = "scottsapps@kagimail.com"
 
     static func present(attachLog: Bool, onFinish: @escaping () -> Void) {
         DiagnosticLog.breadcrumb("mailCompose")

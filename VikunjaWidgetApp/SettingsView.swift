@@ -31,6 +31,8 @@ struct SettingsView: View {
     @AppStorage(TaskSortPreferences.undatedKey) private var undatedPlacement: UndatedPlacement = .bottom
     @AppStorage(TaskSortPreferences.projectOrderKey) private var projectOrder: ProjectOrder = .server
     @AppStorage("vikunja_telemetry_opt_in") private var telemetryOptIn: Bool = true
+    @AppStorage(VikunjaConfig.autoReminderModeKey) private var autoReminderMode: VikunjaConfig.AutoReminderMode = .off
+    @AppStorage(VikunjaConfig.autoReminderMinutesKey) private var autoReminderMinutes: Int = VikunjaConfig.autoReminderDefaultMinutes
 
     #if os(iOS)
     // iPhone only: iPad and Mac keep the root list in a permanent sidebar, so
@@ -146,6 +148,13 @@ struct SettingsView: View {
                         pane("Project & Task Order") { projectAndTaskOrderSection }
                     } label: {
                         settingsRow("Project & Task Order", systemImage: "arrow.up.arrow.down")
+                    }
+
+                    NavigationLink {
+                        pane("Automatic Reminders") { autoReminderSection }
+                    } label: {
+                        settingsRow("Automatic Reminders", systemImage: "bell",
+                                    detail: Text(autoReminderSummary))
                     }
 
                     NavigationLink {
@@ -342,6 +351,9 @@ struct SettingsView: View {
                 Section("Quick Add Shortcut") {
                     quickAddSection
                 }
+                Section("Automatic Reminders") {
+                    autoReminderSection
+                }
             }
             .formStyle(.grouped)
             .tabItem { Label("Tasks", systemImage: "checklist") }
@@ -372,6 +384,50 @@ struct SettingsView: View {
         .onAppear { reload() }
     }
     #endif
+
+    // MARK: - Automatic reminders
+
+    private var autoReminderSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Remind me about dated tasks", selection: $autoReminderMode) {
+                Text("Off").tag(VikunjaConfig.AutoReminderMode.off)
+                Text("At the due time").tag(VikunjaConfig.AutoReminderMode.atDueTime)
+                Text("On the due day at…").tag(VikunjaConfig.AutoReminderMode.fixedTime)
+            }
+            if autoReminderMode == .fixedTime {
+                DatePicker("Reminder time", selection: autoReminderTime, displayedComponents: .hourAndMinute)
+            }
+            Text("New tasks you add with a due date get a reminder automatically. Typing a time with @, like “@3pm”, sets that task’s reminder instead. Only applies to tasks created in Veyrn on this device.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    /// `autoReminderMinutes` (minutes after midnight) as a `Date` today, for
+    /// the hour-and-minute picker.
+    private var autoReminderTime: Binding<Date> {
+        Binding(
+            get: {
+                Calendar.current.date(bySettingHour: autoReminderMinutes / 60, minute: autoReminderMinutes % 60,
+                                      second: 0, of: Date()) ?? Date()
+            },
+            set: { date in
+                let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+                autoReminderMinutes = (c.hour ?? 9) * 60 + (c.minute ?? 0)
+            }
+        )
+    }
+
+    private var autoReminderSummary: LocalizedStringKey {
+        switch autoReminderMode {
+        case .off:        return "Off"
+        case .atDueTime:  return "At due time"
+        case .fixedTime:
+            let time = (Calendar.current.date(bySettingHour: autoReminderMinutes / 60,
+                                              minute: autoReminderMinutes % 60, second: 0, of: Date()) ?? Date())
+                .formatted(date: .omitted, time: .shortened)
+            return "\(time)"
+        }
+    }
 
     // MARK: - Appearance
 

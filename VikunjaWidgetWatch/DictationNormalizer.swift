@@ -13,6 +13,10 @@ enum DictationNormalizer {
         s = s.replacingOccurrences(
             of: "!\\s+(?=[1-5]\\b)", with: "!",
             options: .regularExpression)
-        return s
+        // "@ 3pm" (dictated "at sign") → "@3pm"; a spoken "at 3 pm" → reminder.
+        s = s.replacingOccurrences(
+            of: "@\\s+(?=\\d)", with: "@",
+            options: .regularExpression)
+        return QuickAddParser.spokenTimeToReminderToken(s)
     }
 }

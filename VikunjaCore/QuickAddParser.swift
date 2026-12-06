@@ -10,6 +10,9 @@ struct QuickAddResult {
     var priority: Int?           // 1–5
     var labelTitles: [String]
     var projectName: String?
+    /// From an `@time` token ("@3pm", "@9:30am", "@15:00"): that clock time on
+    /// the due day, or — with no due date — the next time it comes round.
+    var reminderDate: Date?
 }
 
 // MARK: - Parser
@@ -24,6 +27,8 @@ struct QuickAddResult {
 ///          "in N days|weeks|months" / next week / next month / end of month
 ///   Recurrence: every day|week|month|year / daily|weekly|monthly|yearly /
 ///               "every N days" / "every two weeks" / every monday / every weekday
+///   @time       → reminder: "@3pm", "@9:30am", "@15:00", "@9". Never sets the
+///                 due date; it rides on whatever date was typed.
 enum QuickAddParser {
 
     /// Digits or a spelled-out count, one–twelve ("every two weeks").
@@ -35,14 +40,93 @@ enum QuickAddParser {
         var result = QuickAddResult(cleanedTitle: "", labelTitles: [])
 
         // Order matters: strip tokens from longest/most specific to shortest.
+        // The reminder time goes first so its digits can't be read as a date.
+        let reminderTime = extractReminderTime(&text)
         result.repeatAfter = extractRepeat(&text, repeatMode: &result.repeatMode)
         result.dueDate = extractDate(&text)
+        if let reminderTime {
+            result.reminderDate = reminderDate(at: reminderTime, dueDate: result.dueDate)
+        }
         result.priority = extractPriority(&text)
         result.labelTitles = extractLabels(&text, knownLabels: knownLabels)
         result.projectName = extractProject(&text, knownProjects: knownProjects)
         result.cleanedTitle = text.trimmingCharacters(in: .whitespaces)
 
         return result
+    }
+
+    // MARK: - Reminder (@time)
+
+    /// "@3pm" / "@3 pm" / "@9:30am" / "@15:00" / "@9" → (hour, minute), 24-hour.
+    /// Must not follow a letter, digit or "@", so an email address
+    /// ("bob@4cast.com") is left alone. A bare hour with no am/pm is read the way
+    /// people say it: 1–6 is afternoon ("@3" is 3 PM), 7–23 as written. An
+    /// impossible time ("@25", "@9:75") stays in the title untouched.
+    private static func extractReminderTime(_ text: inout String) -> (hour: Int, minute: Int)? {
+        let pattern = #"(?<![\w@])@(\d{1,2})(?::([0-5]\d))?(?:\s?(am|pm|a\.m\.|p\.m\.)|([ap]))?(?![\w:])"#
+        guard let (range, groups) = firstRegexMatch(pattern, in: text),
+              var hour = Int(groups[1]) else { return nil }
+        let minute = Int(groups[2]) ?? 0
+        let meridiem = (groups[3] + groups[4]).lowercased().first
+        if let meridiem {
+            guard (1...12).contains(hour) else { return nil }
+            if meridiem == "a" { hour = hour == 12 ? 0 : hour }
+            else { hour = hour == 12 ? 12 : hour + 12 }
+        } else {
+            guard (0...23).contains(hour) else { return nil }
+            if groups[2].isEmpty, (1...6).contains(hour) { hour += 12 }
+        }
+        text.removeSubrange(range)
+        text = collapseSpaces(text)
+        return (hour, minute)
+    }
+
+    /// Speech, not typing: rewrites the first spoken clock time ("at 3 pm",
+    /// "9:30 a.m.", "4 o'clock", "noon") into the `@HH:MM` token above, and
+    /// drops any further ones. Used by Siri (`SpokenTaskParser`) and Watch
+    /// dictation (`DictationNormalizer`). Typed Quick Add never calls this — a
+    /// typed "at 3pm" stays in the title; `@` is the typed form. Am/pm times
+    /// are written 24-hour so the "bare 1–6 is afternoon" rule only reaches
+    /// "o'clock", where it should.
+    static func spokenTimeToReminderToken(_ input: String) -> String {
+        var text = input
+        let clock = #"(?:,\s*)?\b(?:at\s+)?(?<![@\d:])(\d{1,2})(?::(\d{2}))?\s*(?:(a)\.?\s?m\.?|(p)\.?\s?m\.?|o'?clock)(?=[\s,.!?]|$)"#
+        let noon = #"\b(?:at\s+)?noon\b"#
+        if let (range, groups) = firstRegexMatch(clock, in: text) {
+            var token = ""
+            if var hour = Int(groups[1]), let minute = Int(groups[2].isEmpty ? "0" : groups[2]), minute < 60 {
+                if !groups[3].isEmpty || !groups[4].isEmpty {
+                    if (1...12).contains(hour) {
+                        hour = groups[3].isEmpty ? (hour == 12 ? 12 : hour + 12) : (hour == 12 ? 0 : hour)
+                        token = String(format: "@%02d:%02d", hour, minute)
+                    }
+                } else if hour < 24 {
+                    token = groups[2].isEmpty ? "@\(hour)" : String(format: "@%02d:%02d", hour, minute)
+                }
+            }
+            text.replaceSubrange(range, with: " " + token + " ")
+        } else if let (range, _) = firstRegexMatch(noon, in: text) {
+            text.replaceSubrange(range, with: " @12:00 ")
+        }
+        for pattern in [clock, noon] {
+            while let (range, _) = firstRegexMatch(pattern, in: text) {
+                text.replaceSubrange(range, with: " ")
+            }
+        }
+        return text.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The clock time on the due day; with no due date, today — or tomorrow
+    /// when that time has already passed today.
+    private static func reminderDate(at time: (hour: Int, minute: Int), dueDate: Date?, now: Date = Date()) -> Date? {
+        let cal = Calendar.current
+        let day = cal.startOfDay(for: dueDate ?? now)
+        guard let date = cal.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: day) else { return nil }
+        if dueDate == nil, date <= now {
+            return cal.date(byAdding: .day, value: 1, to: date)
+        }
+        return date
     }
 
     // MARK: - Recurrence

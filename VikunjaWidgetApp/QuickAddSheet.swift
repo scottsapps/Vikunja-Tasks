@@ -58,6 +58,13 @@ struct QuickAddSheet: View {
         QuickAddParser.parse(inputText, knownProjects: store.writableProjects, knownLabels: store.labels)
     }
 
+    /// The reminder a collapsed-mode submit would attach: the typed `@time`,
+    /// else the Settings auto-reminder for the parsed due date, else none.
+    private var collapsedReminder: Date? {
+        let p = parsed
+        return p.reminderDate ?? VikunjaConfig.autoReminder(forDue: p.dueDate)
+    }
+
     /// True when the parsed input would actually render at least one preview chip.
     /// Keeps the footer from shifting for input that parses to nothing.
     private var hasPreviewContent: Bool {
@@ -67,6 +74,7 @@ struct QuickAddSheet: View {
             || !p.labelTitles.isEmpty
             || p.projectName != nil
             || p.repeatAfter != nil
+            || collapsedReminder != nil
             || defaultProject != nil
     }
 
@@ -215,6 +223,12 @@ struct QuickAddSheet: View {
             })
             expandedRepeatAfter = p.repeatAfter
             expandedRepeatMode = p.repeatMode
+            if let reminder = collapsedReminder {
+                expandedHasReminder = true
+                expandedReminderDate = reminder
+            } else {
+                expandedHasReminder = false
+            }
         }
         isExpanded.toggle()
         onExpandToggle?(isExpanded)
@@ -499,6 +513,10 @@ struct QuickAddSheet: View {
                 Button("Due Date") {
                     expandedHasDueDate = true
                     expandedDueDate = VikunjaAPI.applyDefaultTime(Date())
+                    if !expandedHasReminder, let auto = VikunjaConfig.autoReminder(forDue: expandedDueDate) {
+                        expandedHasReminder = true
+                        expandedReminderDate = auto
+                    }
                     withAnimation { showExpandedDatePicker = true }
                 }
             }
@@ -633,8 +651,23 @@ struct QuickAddSheet: View {
                 if parsed.repeatAfter != nil {
                     previewChip(icon: "repeat", text: "Repeating")
                 }
+                if let reminder = collapsedReminder {
+                    previewChip(icon: "bell.fill", text: previewReminderText(reminder))
+                }
             }
         }
+    }
+
+    /// "9:00 AM" when it rides on the due day shown beside it; otherwise the
+    /// day is spelled out too ("Tomorrow, 4:00 PM"), since `@time` with no
+    /// date picks today or tomorrow on its own.
+    private func previewReminderText(_ reminder: Date) -> String {
+        let time = reminder.formatted(date: .omitted, time: .shortened)
+        if parsed.dueDate != nil { return time }
+        let cal = Calendar.current
+        if cal.isDateInToday(reminder) { return String(localized: "Today, \(time)") }
+        if cal.isDateInTomorrow(reminder) { return String(localized: "Tomorrow, \(time)") }
+        return reminder.formatted(.dateTime.month(.abbreviated).day().hour().minute())
     }
 
     private func previewChip(icon: String, text: String) -> some View {
@@ -742,8 +775,15 @@ struct QuickAddSheet: View {
             let notes: String? = isExpanded && !expandedNotes.isEmpty ? expandedNotes : nil
             let effectiveRepeatAfter = isExpanded ? expandedRepeatAfter : p.repeatAfter
             let effectiveRepeatMode = isExpanded ? expandedRepeatMode : p.repeatMode
-            let effectiveReminders: [Date] =
-                (isExpanded && expandedHasReminder) ? [expandedReminderDate] : []
+            // Expanded: exactly what the reminder chip shows (seeded from
+            // `@time` / the auto-reminder on expand). Collapsed: the same
+            // reminder the preview's bell chip shows.
+            let effectiveReminders: [Date]
+            if isExpanded {
+                effectiveReminders = expandedHasReminder ? [expandedReminderDate] : []
+            } else {
+                effectiveReminders = collapsedReminder.map { [$0] } ?? []
+            }
 
             let pendingSubtasks = subtaskTitles.filter { !$0.isEmpty }
 

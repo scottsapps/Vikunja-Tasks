@@ -103,6 +103,8 @@ final class WatchStore {
                 dueDate: result.dueDate,
                 priority: result.priority,
                 labelIds: labelIds,
+                // `@time` only — the auto-reminder setting lives on the phone.
+                reminders: result.reminderDate.map { [$0] } ?? [],
                 repeatAfter: result.repeatAfter,
                 repeatMode: result.repeatMode)
             await refresh()

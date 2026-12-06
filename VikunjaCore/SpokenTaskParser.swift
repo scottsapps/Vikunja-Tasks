@@ -170,8 +170,9 @@ enum SpokenTaskParser {
 
     /// Rewrites spoken date forms into ones `QuickAddParser` reads, and drops
     /// the "due on" / "by" in front of a date so it doesn't stay in the title.
-    /// A spoken clock time is dropped: a due date is a deadline day, and Veyrn
-    /// snaps it to the default due time on create.
+    /// A spoken clock time becomes the reminder ("at 3 pm" → "@15:00"), never
+    /// the due time: a due date is a deadline day, and Veyrn snaps it to the
+    /// default due time on create.
     private static func normalizeDates(_ text: inout String) {
         let month = #"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"#
         replace(#"(?i)\b(?:the\s+)?day\s+after\s+tomorrow\b"#, in: &text, with: "in 2 days")
@@ -185,8 +186,7 @@ enum SpokenTaskParser {
         let dateStart = #"(?=(?:today|tonight|tomorrow|next\s|in\s+\w+\s+(?:days?|weeks?|months?)|end\s+of|(?:mon|tues|wednes|thurs|fri|satur|sun)day|"# + month + #"\b|\d{1,2}\s+"# + month + #"|\d{1,2}[/.]\d|\d{4}-\d))"#
         replace(#"(?i)(?:,\s*)?(?:\band\s+)?\b(?:(?:it'?s\s+|it\s+is\s+)?due(?:\s+date)?(?:\s+(?:on|by|for))?|deadline(?:\s+(?:is|of))?|by|on|before|for)\s+"# + dateStart, in: &text, with: " ")
 
-        replace(#"(?i)(?:,\s*)?\b(?:at\s+)?\d{1,2}(?::\d{2})?\s*(?:a\.?\s?m\.?|p\.?\s?m\.?|o'?clock)(?=[\s,.!?]|$)"#, in: &text, with: " ")
-        replace(#"(?i)\b(?:at\s+)?noon\b"#, in: &text, with: " ")
+        text = QuickAddParser.spokenTimeToReminderToken(text)
     }
 
     // MARK: - Abbreviations

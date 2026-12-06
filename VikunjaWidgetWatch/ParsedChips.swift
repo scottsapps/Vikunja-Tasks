@@ -18,6 +18,10 @@ struct ParsedChips: View {
             ForEach(result.labelTitles, id: \.self) { tag in
                 chip("*\(tag)", color: .purple)
             }
+            if let reminder = result.reminderDate {
+                chip("🔔 " + reminder.formatted(date: result.dueDate == nil ? .abbreviated : .omitted,
+                                               time: .shortened), color: .red)
+            }
         }
     }
 

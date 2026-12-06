@@ -428,11 +428,12 @@
               <tr><td><code>in 3 days</code>, <code>in two weeks</code>, <code>in 1 month</code></td><td>A relative date</td></tr>
               <tr><td><code>next week</code>, <code>next month</code>, <code>end of month</code></td><td>A relative date</td></tr>
               <tr><td><code>every day</code>, <code>daily</code>, <code>every 2 weeks</code>, <code>every monday</code></td><td>A repeat interval</td></tr>
+              <tr><td><code>@3pm</code>, <code>@9:30am</code>, <code>@15:00</code>, <code>@9</code></td><td>A reminder at that time on the due day — or, with no due date, today (tomorrow if that time has passed). A bare 1–6 means afternoon: <code>@3</code> is 3 PM</td></tr>
             </tbody>
           </table>
         </div>
 
-        <p>For example, typing <code>Renew passport +Errands *urgent !4 in 3 weeks</code> creates a task titled "Renew passport" in the Errands project, tagged <em>urgent</em>, priority 4, due in three weeks — none of that text stays in the title.</p>
+        <p>For example, typing <code>Renew passport +Errands *urgent !4 in 3 weeks</code> creates a task titled "Renew passport" in the Errands project, tagged <em>urgent</em>, priority 4, due in three weeks — none of that text stays in the title. Add <code>@9am</code> and you'll also get a reminder at 9 AM that day.</p>
         <p>Tap the chevron to expand Quick Add into full chips-and-cards mode, where you can also add a reminder, a repeat rule, or subtasks before saving (subtasks require being online, since each one needs to be created on the server).</p>
 
         <h3>Bulk Import</h3>
@@ -481,6 +482,7 @@ label one, label two
       <section id="reminders-notifications" class="help-section">
         <h2>Reminders &amp; Notifications</h2>
         <p>Set a reminder on any task and Veyrn schedules a local notification for it. From the notification itself you can tap <strong>Complete</strong> to finish the task or <strong>Snooze</strong> to push it back an hour, without opening the app.</p>
+        <p>The quickest way to set one is while adding the task: type <code>@</code> and a time in Quick Add (<code>Call the bank tomorrow @10am</code>), or just say the time to Siri ("…tomorrow at 10 a.m."). If you'd like every task with a due date to come with a reminder, turn on <strong>Automatic Reminders</strong> in Settings and choose either the due time or a set time on the due day — a typed <code>@time</code> still wins for that task.</p>
         <p>Completing a task from Veyrn on any of your devices cancels its reminder everywhere — you won't get a notification on your phone for something you already finished on your Mac (a brief internet round-trip may be involved, so this can take a few seconds).</p>
       </section>
 
@@ -505,7 +507,7 @@ label one, label two
       <!-- Apple Watch -->
       <section id="apple-watch" class="help-section">
         <h2>Apple Watch</h2>
-        <p>Veyrn's Watch app mirrors whichever account is active on your phone — there's no separate sign-in. It has two views, Scheduled and Inbox, both pull-to-refresh, and a + button to add a task by dictation or Scribble (typed the same natural-language way as Quick Add on the phone).</p>
+        <p>Veyrn's Watch app mirrors whichever account is active on your phone — there's no separate sign-in. It has two views, Scheduled and Inbox, both pull-to-refresh, and a + button to add a task by dictation or Scribble (typed the same natural-language way as Quick Add on the phone — saying "at 3 pm" sets a reminder).</p>
         <p>Add a Smart Stack complication for an at-a-glance count of today's tasks that updates without opening the Watch app; tapping it jumps straight to the Scheduled list.</p>
       </section>
 
@@ -527,7 +529,7 @@ label one, label two
         <h2>Settings</h2>
         <ul class="help-list">
           <li><strong>Accounts</strong> — add, edit, remove, and switch accounts.</li>
-          <li><strong>Tasks</strong> — task sort order, project order, font size, and (Mac) the Quick Add keyboard shortcut.</li>
+          <li><strong>Tasks</strong> — task sort order, project order, font size, Automatic Reminders for new tasks with a due date, and (Mac) the Quick Add keyboard shortcut.</li>
           <li><strong>Calendar</strong> — the calendar feature switch, which calendars to show, and whether events also appear in Scheduled.</li>
           <li><strong>Opening Page</strong> (iPhone only) — which screen Veyrn shows when you return to it: Main, Scheduled, Last Used, or a specific project.</li>
           <li><strong>Privacy</strong> — an optional, anonymous usage-analytics toggle (off doesn't affect anything else about the app).</li>

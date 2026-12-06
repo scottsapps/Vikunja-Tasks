@@ -74,6 +74,7 @@ struct AddTaskIntent: AppIntent {
         }
 
         let due = dueDate ?? parsed.dueDate
+        let reminder = Self.reminder(parsed: parsed, due: due)
         let priorityValue = priority?.rawValue ?? parsed.priority
         var tagTitles: [String] = []
         for name in (tags ?? []).map(\.title) + parsed.labelTitles
@@ -81,7 +82,8 @@ struct AddTaskIntent: AppIntent {
             tagTitles.append(name)
         }
 
-        let readBack = Self.readBack(title: title, project: target.title, due: due, tags: tagTitles, priority: priorityValue)
+        let readBack = Self.readBack(title: title, project: target.title, due: due, reminder: reminder,
+                                     tags: tagTitles, priority: priorityValue)
         if #available(iOS 18.0, *) {
             try await requestConfirmation(actionName: .add, dialog: readBack)
         } else {
@@ -107,13 +109,14 @@ struct AddTaskIntent: AppIntent {
             dueDate: due,
             priority: priorityValue,
             labels: labels,
+            reminders: reminder.map { [$0] } ?? [],
             repeatAfter: parsed.repeatAfter,
             repeatMode: parsed.repeatMode,
             source: "siri"
         ) else {
             throw AddTaskError.readOnly
         }
-        DiagnosticLog.info("siri add task queued (due: \(due != nil), tags: \(labels.count), priority: \(priorityValue != nil))")
+        DiagnosticLog.info("siri add task queued (due: \(due != nil), reminder: \(reminder != nil), tags: \(labels.count), priority: \(priorityValue != nil))")
 
         // A background launch can be suspended as soon as `perform` returns,
         // so wait (briefly) for the create to actually reach the server.
@@ -124,12 +127,39 @@ struct AddTaskIntent: AppIntent {
         return .result(dialog: "Saved. It will sync to \(target.title) the next time Veyrn is online.")
     }
 
-    /// "Add “File the pleading” to Litigation, due Thursday, October 8, tagged court, high priority?"
-    private static func readBack(title: String, project: String, due: Date?, tags: [String], priority: Int?) -> IntentDialog {
+    /// A spoken time ("at 3 pm") is the reminder. `SpokenTaskParser` placed it
+    /// on the date spoken in the sentence; when Siri supplied the due date as
+    /// its own parameter instead, move the same clock time onto that day.
+    /// With no spoken time, the Settings auto-reminder applies.
+    private static func reminder(parsed: QuickAddResult, due: Date?) -> Date? {
+        guard let spoken = parsed.reminderDate else {
+            return VikunjaConfig.autoReminder(forDue: due)
+        }
+        guard let due, parsed.dueDate == nil || !Calendar.current.isDate(due, inSameDayAs: parsed.dueDate!) else {
+            return spoken
+        }
+        let cal = Calendar.current
+        let time = cal.dateComponents([.hour, .minute], from: spoken)
+        return cal.date(bySettingHour: time.hour ?? 9, minute: time.minute ?? 0, second: 0,
+                        of: cal.startOfDay(for: due)) ?? spoken
+    }
+
+    /// "Add “File the pleading” to Litigation, due Thursday, October 8, reminder at 3:00 PM, tagged court, high priority?"
+    private static func readBack(title: String, project: String, due: Date?, reminder: Date?,
+                                 tags: [String], priority: Int?) -> IntentDialog {
         var details: [String] = []
         if let due {
             let day = due.formatted(.dateTime.weekday(.wide).month(.wide).day())
             details.append(String(localized: "due \(day)"))
+        }
+        if let reminder {
+            let time = reminder.formatted(date: .omitted, time: .shortened)
+            if let due, Calendar.current.isDate(reminder, inSameDayAs: due) {
+                details.append(String(localized: "reminder at \(time)"))
+            } else {
+                let day = reminder.formatted(.dateTime.weekday(.wide))
+                details.append(String(localized: "reminder \(day) at \(time)"))
+            }
         }
         if !tags.isEmpty {
             details.append(String(localized: "tagged \(tags.formatted(.list(type: .and)))"))

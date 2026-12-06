@@ -22,7 +22,7 @@ Beta Builds Available on [TestFlight](https://testflight.apple.com/join/q8GhTkFz
 - **Region-aware dates** — every displayed date follows the reader's locale (field order, not just translated month names)
 - **WidgetKit extension** for macOS and iOS showing upcoming tasks grouped by date, with a reminder bell and priority chip on each row and paging through a busy "today"; includes Lock Screen and StandBy widgets (accessory families: rectangular, circular, inline)
 - **Calendar widget** (macOS + iOS, not Watch) — a separate WidgetKit widget showing your device's calendar events grouped by day, paging through a busy day the same way the task widget does; requests Calendar access and lets you choose which calendars to show (Settings)
-- **Quick Add** with a natural-language parser: `*tag`, `+project`, `!priority`, dates like `tomorrow`, `next monday`, `in 3 days`, and recurrence like `every week` — with a reminder chip to set a reminder right at creation time
+- **Quick Add** with a natural-language parser: `*tag`, `+project`, `!priority`, dates like `tomorrow`, `next monday`, `in 3 days`, recurrence like `every week`, and reminders like `@3pm` — plus an optional Automatic Reminders setting that gives every new dated task a reminder
 - **Uses Vikunja's API v2** on instances reporting 2.4.0 or later, with automatic fallback to API v1 (reads only; v1 stays the permanent fallback until Vikunja removes it)
 - **Bulk import** — paste or drag in a plain-text list of tasks (created in one request on instances 2.5.0 or later)
 - **Rich text notes** — Vikunja's HTML task descriptions, with bold/italic/links/bullets

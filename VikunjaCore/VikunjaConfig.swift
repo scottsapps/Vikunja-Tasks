@@ -364,6 +364,49 @@ enum VikunjaConfig {
         UserDefaults.standard.integer(forKey: "vikunja_font_size_offset")
     }
 
+    // MARK: - Automatic reminders
+
+    /// Settings → "Remind me about dated tasks". Off by default. Applies only
+    /// when a task is *created* in Veyrn (Quick Add, Siri) with a due date and
+    /// no `@time` of its own — never to bulk import, edits, or tasks made
+    /// elsewhere. Lives in standard defaults: only the app reads it (the
+    /// Watch has no copy and honours `@time` alone).
+    enum AutoReminderMode: String, CaseIterable, Identifiable {
+        case off, atDueTime, fixedTime
+        var id: String { rawValue }
+    }
+
+    static let autoReminderModeKey = "veyrn_auto_reminder_mode"
+    /// Minutes after midnight for `.fixedTime`; default 9:00.
+    static let autoReminderMinutesKey = "veyrn_auto_reminder_minutes"
+    static let autoReminderDefaultMinutes = 9 * 60
+
+    static var autoReminderMode: AutoReminderMode {
+        UserDefaults.standard.string(forKey: autoReminderModeKey).flatMap(AutoReminderMode.init) ?? .off
+    }
+
+    static var autoReminderMinutes: Int {
+        UserDefaults.standard.object(forKey: autoReminderMinutesKey) as? Int ?? autoReminderDefaultMinutes
+    }
+
+    /// The reminder a new task with this due date gets automatically, or nil
+    /// (setting off, no due date). `.atDueTime` uses the same time
+    /// `applyDefaultTime` gives the due date on create. A time already past is
+    /// still returned; the scheduler simply never arms it.
+    static func autoReminder(forDue dueDate: Date?) -> Date? {
+        guard let dueDate else { return nil }
+        switch autoReminderMode {
+        case .off:
+            return nil
+        case .atDueTime:
+            return VikunjaAPI.applyDefaultTime(dueDate)
+        case .fixedTime:
+            let minutes = autoReminderMinutes
+            return Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0,
+                                         of: Calendar.current.startOfDay(for: dueDate))
+        }
+    }
+
     // MARK: - Telemetry opt-in
 
     static var telemetryOptIn: Bool {

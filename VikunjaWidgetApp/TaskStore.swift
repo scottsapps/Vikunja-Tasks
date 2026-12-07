@@ -254,6 +254,17 @@ final class TaskStore {
         var rows: [ProjectTreeRow] = []
         var emitted: Set<Int> = []
 
+        /// Records a hidden (collapsed-away) subtree as reachable without
+        /// emitting rows. Same ancestor-set cycle cut as `emit`.
+        func markReached(_ project: VikunjaProject, ancestors: Set<Int>) {
+            guard !ancestors.contains(project.id) else { return }
+            emitted.insert(project.id)
+            let deeper = ancestors.union([project.id])
+            for kid in children[project.id] ?? [] {
+                markReached(kid, ancestors: deeper)
+            }
+        }
+
         func emit(_ project: VikunjaProject, depth: Int, ancestors: Set<Int>) {
             if ancestors.contains(project.id) {
                 if !loggedProjectCycle {
@@ -272,8 +283,15 @@ final class TaskStore {
                 hasChildren: !kids.isEmpty,
                 expanded: isExpanded
             ))
-            guard isExpanded else { return }
             let deeper = ancestors.union([project.id])
+            guard isExpanded else {
+                // Collapsed: the descendants are hidden, not lost. Mark them
+                // reached so the unrooted sweep below doesn't hoist them to
+                // the top level (the bug that parked a collapsed parent's
+                // children at the bottom of the list).
+                for kid in kids { markReached(kid, ancestors: deeper) }
+                return
+            }
             for kid in kids {
                 emit(kid, depth: depth + 1, ancestors: deeper)
             }
@@ -285,6 +303,8 @@ final class TaskStore {
 
         // A pure cycle (or a self-parent) has no root, so nothing above ever
         // reached its members. Show them flat rather than let them vanish.
+        // `emitted` covers collapsed-away descendants too (`markReached`), so
+        // this catches only genuinely unrooted projects.
         for project in visibleProjects(order: order) where !emitted.contains(project.id) {
             if !loggedProjectCycle {
                 DiagnosticLog.warn("project tree: unrooted project hoisted to top level")

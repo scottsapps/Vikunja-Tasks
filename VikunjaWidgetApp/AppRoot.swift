@@ -398,6 +398,17 @@ struct AppRoot: View {
                         }
                         .padding(.leading, CGFloat(min(row.depth, 3)) * 16)
                         .badge(projectBadgeCount(for: row))
+                        // Backup route to the chevron: long-press the row.
+                        .contextMenu {
+                            if row.hasChildren {
+                                Button {
+                                    store.projectExpansion.toggle(project.id)
+                                } label: {
+                                    Label(row.expanded ? "Collapse Subprojects" : "Expand Subprojects",
+                                          systemImage: row.expanded ? "chevron.up" : "chevron.down")
+                                }
+                            }
+                        }
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) {
                                 projectToDelete = project
@@ -608,8 +619,10 @@ struct AppRoot: View {
     /// navigates instead. A leading chevron would also have reserved space
     /// in front of every parent's own folder icon, making it look indented
     /// relative to sibling leaf projects at the same depth. Real `Button`
-    /// with a rectangular hit area (a bare glyph is too small a target),
-    /// turning rather than popping.
+    /// turning rather than popping. The hit area is 44 pt wide and as tall
+    /// as the row allows: it sits flush against the NavigationLink's own
+    /// disclosure arrow, and the old 16 pt target was routinely missed on
+    /// small iPhones (taps opened the project instead). Glyph size unchanged.
     private func projectExpandChevron(for row: TaskStore.ProjectTreeRow) -> some View {
         Button {
             store.projectExpansion.toggle(row.project.id)
@@ -619,7 +632,7 @@ struct AppRoot: View {
                 .foregroundStyle(.secondary)
                 .rotationEffect(.degrees(row.expanded ? 90 : 0))
                 .animation(.easeInOut(duration: 0.2), value: row.expanded)
-                .frame(width: 16, height: 16)
+                .frame(width: 44, height: 36)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

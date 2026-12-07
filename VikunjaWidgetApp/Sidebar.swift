@@ -45,6 +45,14 @@ struct Sidebar: View {
                     .badge(badgeCount(for: row))
                     .tag(SidebarItem.project(project.id))
                     .contextMenu {
+                        if row.hasChildren {
+                            Button {
+                                store.projectExpansion.toggle(project.id)
+                            } label: {
+                                Label(row.expanded ? "Collapse Subprojects" : "Expand Subprojects",
+                                      systemImage: row.expanded ? "chevron.up" : "chevron.down")
+                            }
+                        }
                         Button(role: .destructive) {
                             projectToDelete = project
                         } label: {
@@ -138,7 +146,13 @@ struct Sidebar: View {
                 .foregroundStyle(.secondary)
                 .rotationEffect(.degrees(row.expanded ? 90 : 0))
                 .animation(.easeInOut(duration: 0.2), value: row.expanded)
+                #if os(iOS)
+                // Finger-sized on iPad (see `AppRoot.projectExpandChevron`);
+                // the Mac keeps the compact 16 pt target.
+                .frame(width: 44, height: 36)
+                #else
                 .frame(width: 16, height: 16)
+                #endif
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

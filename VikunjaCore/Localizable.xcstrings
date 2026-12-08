@@ -248,6 +248,9 @@
     "Collapse %@" : {
 
     },
+    "Collapse Subprojects" : {
+
+    },
     "Complete Task" : {
 
     },
@@ -365,6 +368,9 @@
 
     },
     "Expand %@" : {
+
+    },
+    "Expand Subprojects" : {
 
     },
     "Expected file format:" : {

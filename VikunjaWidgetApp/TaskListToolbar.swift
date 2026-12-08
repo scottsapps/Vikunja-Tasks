@@ -8,6 +8,8 @@ import WidgetKit
 
 private struct TaskListRefreshToolbar: ViewModifier {
     var store: TaskStore
+    /// Extra work for both refresh buttons — Scheduled reloads its calendar events.
+    var onRefresh: (@MainActor () async -> Void)?
 
     @State private var isRefreshing = false
     @State private var isRefreshingWidget = false
@@ -39,6 +41,7 @@ private struct TaskListRefreshToolbar: ViewModifier {
             Task {
                 isRefreshing = true
                 await store.refresh()
+                await onRefresh?()
                 isRefreshing = false
             }
         } label: {
@@ -57,6 +60,7 @@ private struct TaskListRefreshToolbar: ViewModifier {
             Task {
                 isRefreshingWidget = true
                 await store.refresh(reason: "widget force refresh")
+                await onRefresh?()
                 WidgetCenter.shared.reloadAllTimelines()
                 isRefreshingWidget = false
             }
@@ -95,8 +99,9 @@ private struct QuickAddToolbarItem: ViewModifier {
 
 extension View {
     /// Refresh + Refresh Widget, in the placement that suits the platform.
-    func taskListRefreshToolbar(store: TaskStore) -> some View {
-        modifier(TaskListRefreshToolbar(store: store))
+    func taskListRefreshToolbar(store: TaskStore,
+                                onRefresh: (@MainActor () async -> Void)? = nil) -> some View {
+        modifier(TaskListRefreshToolbar(store: store, onRefresh: onRefresh))
     }
 
     /// The iOS-only New Task button (Mac has one in the window toolbar already).

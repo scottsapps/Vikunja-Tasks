@@ -21,7 +21,7 @@ struct TodayView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .quickAddToolbarItem(store: store)
-        .taskListRefreshToolbar(store: store)
+        .taskListRefreshToolbar(store: store) { await calendar.load() }
         .refreshable {
             await store.refresh()
             await calendar.load()

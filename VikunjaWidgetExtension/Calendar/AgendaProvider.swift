@@ -66,8 +66,11 @@ struct AgendaProvider: TimelineProvider {
         let entries = dates.map {
             entry(asOf: $0, grouped: grouped, authorization: authorization, family: family)
         }
-        // Re-generate shortly after the last precomputed entry (never .atEnd, §8).
-        let reloadAt = (dates.last ?? now).addingTimeInterval(60)
+        // Re-read the calendar within ~30 min (never .atEnd, §8). Precomputed entries past
+        // that point are fine — they just get replaced by the fresh timeline. Reloading
+        // only after the *last* entry (always midnight) meant an event added or deleted
+        // while Veyrn was closed stayed wrong on the widget for the rest of the day.
+        let reloadAt = min(now.addingTimeInterval(30 * 60), (dates.last ?? now).addingTimeInterval(60))
         return Timeline(entries: entries, policy: .after(reloadAt))
     }
 

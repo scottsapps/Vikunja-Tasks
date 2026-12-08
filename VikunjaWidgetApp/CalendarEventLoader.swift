@@ -21,6 +21,9 @@ import SwiftUI
 import Observation
 import EventKit
 import WidgetKit
+#if os(macOS)
+import AppKit
+#endif
 
 @MainActor
 @Observable
@@ -33,13 +36,24 @@ final class CalendarEventLoader {
     /// Block-based observers are retained by `NotificationCenter` until removed, so
     /// dropping the unregister would leak one per loader.
     private final class ObserverBox: @unchecked Sendable {
-        var token: NSObjectProtocol?
+        var tokens: [NSObjectProtocol] = []
     }
     private let box = ObserverBox()
     private var isLoading = false
+    /// A reload asked for while one was already running. Dropping it would lose a
+    /// change that landed mid-query, so the running load goes round once more.
+    private var reloadPending = false
+
+    /// Kept alive for the life of the loader **only so `.EKEventStoreChanged` fires**.
+    /// EventKit posts that notification from a live store instance; `EventKitSource`
+    /// makes a throwaway store per query, so with nothing holding one open the
+    /// notification never arrived and the Scheduled list stayed stale until relaunch
+    /// (2026-12). Reads still go through `EventKitSource`. Created lazily in `load()`
+    /// once the feature is on and readable, so rule 2 holds.
+    private var changeWatcher: EKEventStore?
 
     deinit {
-        if let token = box.token { NotificationCenter.default.removeObserver(token) }
+        for token in box.tokens { NotificationCenter.default.removeObserver(token) }
     }
 
     /// Begin watching for calendar changes. Idempotent.
@@ -48,8 +62,8 @@ final class CalendarEventLoader {
     /// always-running login item: the view is on screen only while Veyrn is in the
     /// foreground, so there is nothing to keep alive.
     func startObserving() {
-        guard box.token == nil else { return }
-        box.token = NotificationCenter.default.addObserver(
+        guard box.tokens.isEmpty else { return }
+        box.tokens.append(NotificationCenter.default.addObserver(
             forName: .EKEventStoreChanged,
             object: nil,
             queue: .main
@@ -60,14 +74,24 @@ final class CalendarEventLoader {
                 // This is the job Calvane's login item existed to do. Veyrn is an app
                 // you leave open (global-hotkey Quick Add), so an in-app observer covers
                 // it without adding a background launch item — which Veyrn could not do
-                // invisibly anyway, lacking `LSUIElement`.
-                //
-                // The residual gap, deliberately accepted: quit Veyrn on the Mac and the
-                // widget falls back to its own 30-minute timeline floor until you reopen
-                // it. Documented in `skill/references/calendar.md`.
+                // invisibly anyway, lacking `LSUIElement`. With Veyrn quit, the widget
+                // re-reads the calendar on its own 30-minute reload.
                 WidgetCenter.shared.reloadTimelines(ofKind: VeyrnCalendarWidgetKind)
             }
-        }
+        })
+        #if os(macOS)
+        // On the Mac `scenePhase` stays `.active` the whole time the app runs, so
+        // switching back to Veyrn never reached the scene-active reload in `TodayView`.
+        // App activation is the Mac's real "came back to the front".
+        box.tokens.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in await self.load() }
+        })
+        #endif
     }
 
     func load() async {
@@ -81,10 +105,26 @@ final class CalendarEventLoader {
             eventsByDay = [:]
             return
         }
-        guard !isLoading else { return }
+        guard !isLoading else {
+            reloadPending = true
+            return
+        }
+        if changeWatcher == nil {
+            let store = EKEventStore()
+            // Touch the store so it is attached to the calendar database and posts
+            // change notifications.
+            _ = store.calendars(for: .event)
+            changeWatcher = store
+        }
         isLoading = true
-        defer { isLoading = false }
+        repeat {
+            reloadPending = false
+            await fetch()
+        } while reloadPending
+        isLoading = false
+    }
 
+    private func fetch() async {
         let options = WidgetOptionsStore.load()
         let selection = CalendarSelectionStore.load()
         let calendar = Calendar.current

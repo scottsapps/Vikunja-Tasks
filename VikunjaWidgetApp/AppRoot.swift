@@ -127,6 +127,28 @@ enum SidebarItem: Hashable {
     case today
     case logbook
     case project(Int)
+
+    /// String form for `@SceneStorage` (macOS window/tab restoration).
+    var storageKey: String {
+        switch self {
+        case .inbox: return "inbox"
+        case .today: return "today"
+        case .logbook: return "logbook"
+        case .project(let id): return "project:\(id)"
+        }
+    }
+
+    init?(storageKey: String) {
+        switch storageKey {
+        case "inbox": self = .inbox
+        case "today": self = .today
+        case "logbook": self = .logbook
+        default:
+            guard storageKey.hasPrefix("project:"),
+                  let id = Int(storageKey.dropFirst("project:".count)) else { return nil }
+            self = .project(id)
+        }
+    }
 }
 
 // MARK: - Root view
@@ -134,6 +156,12 @@ enum SidebarItem: Hashable {
 struct AppRoot: View {
     var store: TaskStore
     @State private var selection: SidebarItem? = .today
+    #if os(macOS)
+    // Per-window (so per-tab) record of the sidebar selection. macOS restores
+    // it only when it restores the window itself, so users who set "Close
+    // windows when quitting an application" still get a fresh start.
+    @SceneStorage("sidebarSelection") private var savedSelection = "today"
+    #endif
     // iOS/iPadOS only: macOS opens the real `Settings` scene instead (see
     // `openSettings` below).
     @State private var showSettings = false
@@ -201,6 +229,14 @@ struct AppRoot: View {
         }
         #endif
         #if os(macOS)
+        .onAppear {
+            if let restored = SidebarItem(storageKey: savedSelection), restored != selection {
+                selection = restored
+            }
+        }
+        .onChange(of: selection) { _, item in
+            savedSelection = (item ?? .today).storageKey
+        }
         .onReceive(NotificationCenter.default.publisher(for: .veyrnNudgeReceived)) { _ in
             // Nobody asked for this refresh, so nothing about it should ever
             // raise a dialog — 502/503/504 route into the pill instead.

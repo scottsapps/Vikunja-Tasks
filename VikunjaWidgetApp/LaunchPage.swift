@@ -24,32 +24,6 @@ enum LaunchPage: String, CaseIterable, Identifiable {
     }
 }
 
-extension SidebarItem {
-    /// Stable string form for UserDefaults — the associated project id rules
-    /// out a plain `RawRepresentable` conformance.
-    var storageKey: String {
-        switch self {
-        case .inbox:            return "inbox"
-        case .today:            return "today"
-        case .logbook:          return "logbook"
-        case .project(let id):  return "project:\(id)"
-        }
-    }
-
-    init?(storageKey: String) {
-        switch storageKey {
-        case "inbox":   self = .inbox
-        case "today":   self = .today
-        case "logbook": self = .logbook
-        default:
-            let prefix = "project:"
-            guard storageKey.hasPrefix(prefix),
-                  let id = Int(storageKey.dropFirst(prefix.count)) else { return nil }
-            self = .project(id)
-        }
-    }
-}
-
 /// The launch-page preference. `UserDefaults.standard` rather than the App
 /// Group, matching the other app-only settings (font size, analytics) — no
 /// extension reads this.

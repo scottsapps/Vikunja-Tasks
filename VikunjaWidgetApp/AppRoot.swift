@@ -128,7 +128,10 @@ enum SidebarItem: Hashable {
     case logbook
     case project(Int)
 
-    /// String form for `@SceneStorage` (macOS window/tab restoration).
+    /// Stable string form for persistence: `@SceneStorage` window/tab
+    /// restoration on macOS, the launch-page settings in UserDefaults on iOS.
+    /// The associated project id rules out a plain `RawRepresentable`
+    /// conformance. Don't change these strings — saved values depend on them.
     var storageKey: String {
         switch self {
         case .inbox: return "inbox"

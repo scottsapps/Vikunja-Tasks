@@ -172,7 +172,7 @@ struct VikunjaWidgetAppEntry: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: mainWindowID) {
             AppRoot(store: store)
                 #if os(macOS)
                 .onAppear {
@@ -190,6 +190,14 @@ struct VikunjaWidgetAppEntry: App {
         #if os(macOS)
         .defaultSize(width: 900, height: 600)
         .handlesExternalEvents(matching: ["*"])
+        // The stock File → New Window claims ⌘N, which the toolbar's New Task
+        // button already owns, so the menu advertised a shortcut that never
+        // opened a window. Replace it with New Tab on ⌘T, as in Safari/Finder.
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                NewTabButton(windowID: mainWindowID)
+            }
+        }
         #endif
         .onChange(of: scenePhase) { _, newPhase in
             DiagnosticLog.info("scenePhase → \(newPhase)")
@@ -220,3 +228,26 @@ struct VikunjaWidgetAppEntry: App {
         #endif
     }
 }
+
+/// The main `WindowGroup`'s id — macOS's New Tab opens it when no window is
+/// open to tab onto.
+private let mainWindowID = "main"
+
+#if os(macOS)
+/// File → New Tab (⌘T). With a Veyrn window in front, asks AppKit for a new
+/// tab in it, the same path as the tab bar's "+" button. With no window
+/// open there is nothing to tab onto, so it opens a fresh window instead.
+private struct NewTabButton: View {
+    let windowID: String
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("New Tab") {
+            let tabbed = NSApp.keyWindow != nil
+                && NSApp.sendAction(#selector(NSResponder.newWindowForTab(_:)), to: nil, from: nil)
+            if !tabbed { openWindow(id: windowID) }
+        }
+        .keyboardShortcut("t", modifiers: .command)
+    }
+}
+#endif

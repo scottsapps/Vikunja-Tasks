@@ -161,8 +161,7 @@ struct AppRoot: View {
     @State private var selection: SidebarItem? = .today
     #if os(macOS)
     // Per-window (so per-tab) record of the sidebar selection. macOS restores
-    // it only when it restores the window itself, so users who set "Close
-    // windows when quitting an application" still get a fresh start.
+    // it along with the window, which the app entry's init always asks for.
     @SceneStorage("sidebarSelection") private var savedSelection = "today"
     #endif
     // iOS/iPadOS only: macOS opens the real `Settings` scene instead (see

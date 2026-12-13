@@ -157,6 +157,11 @@ struct VikunjaWidgetAppEntry: App {
         VikunjaConfig.cleanupOrphanedKeychainItemsIfNeeded()
         #if os(macOS)
         VikunjaConfig.registerHotkeyDefaults()
+        // Reopen windows and tabs after quitting even when the system's "Close
+        // windows when quitting an application" is on, which it is by default.
+        // `set`, not `register`: registered defaults rank below the global
+        // domain that the system setting writes to.
+        UserDefaults.standard.set(true, forKey: "NSQuitAlwaysKeepsWindows")
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { _ in

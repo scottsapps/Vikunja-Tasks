@@ -52,6 +52,14 @@ public struct EventKitSource: EventSource {
     }
 
     public func events(from: Date, to: Date, calendarIDs: [String]?) async throws -> [AgendaEvent] {
+        try await eventsWithStats(from: from, to: to, calendarIDs: calendarIDs).events
+    }
+
+    /// `events(from:to:calendarIDs:)` plus counts for the diagnostic log. Concrete-type only
+    /// — the `EventSource` protocol (and its fakes) stays unchanged.
+    public func eventsWithStats(
+        from: Date, to: Date, calendarIDs: [String]?
+    ) async throws -> (events: [AgendaEvent], stats: EventFetchStats) {
         guard Self.authorization.canRead else { throw EventSourceError.notAuthorized }
         let store = EKEventStore()
 
@@ -61,7 +69,7 @@ public struct EventKitSource: EventSource {
             calendars = store.calendars(for: .event).filter { wanted.contains($0.calendarIdentifier) }
             // An explicit, non-empty selection that resolves to nothing → show nothing,
             // rather than falling through to "all calendars".
-            if calendars?.isEmpty == true { return [] }
+            if calendars?.isEmpty == true { return ([], EventFetchStats()) }
         } else {
             calendars = nil
         }
@@ -69,12 +77,20 @@ public struct EventKitSource: EventSource {
         let predicate = store.predicateForEvents(withStart: from, end: max(from, to), calendars: calendars)
         let ekEvents = store.events(matching: predicate)
 
-        return ekEvents.compactMap { ekEvent in
+        var stats = EventFetchStats()
+        let events: [AgendaEvent] = ekEvents.compactMap { ekEvent in
             guard ekEvent.status != .canceled else { return nil }
-            guard includeAllDay || !ekEvent.isAllDay else { return nil }
-            guard includeDeclined || !Self.isDeclinedByCurrentUser(ekEvent) else { return nil }
+            stats.total += 1
+            let declined = Self.isDeclinedByCurrentUser(ekEvent)
+            if ekEvent.isAllDay { stats.allDay += 1 }
+            if declined { stats.declined += 1 }
+            if Self.isTentativeByCurrentUser(ekEvent) { stats.tentative += 1 }
+            if Self.hasNoCurrentUserAttendee(ekEvent) { stats.noCurrentUserAttendee += 1 }
+            guard includeAllDay || !ekEvent.isAllDay else { stats.droppedAllDay += 1; return nil }
+            guard includeDeclined || !declined else { stats.droppedDeclined += 1; return nil }
             return AgendaEvent(ekEvent)
         }
+        return (events, stats)
     }
 
     public func calendars() async throws -> [CalendarInfo] {
@@ -90,6 +106,14 @@ public struct EventKitSource: EventSource {
     static func isDeclinedByCurrentUser(_ event: EKEvent) -> Bool {
         guard let attendees = event.attendees else { return false }
         return attendees.contains { $0.isCurrentUser && $0.participantStatus == .declined }
+    }
+
+    /// An invite with a guest list that doesn't mark anyone as the current user — typically
+    /// one sent to an email distribution list. Declined detection is blind for these: the
+    /// user's reply isn't on the event, so it can't be hidden or dimmed as declined.
+    static func hasNoCurrentUserAttendee(_ event: EKEvent) -> Bool {
+        guard let attendees = event.attendees, !attendees.isEmpty else { return false }
+        return !attendees.contains { $0.isCurrentUser }
     }
 
     /// The current user answered "maybe". Always shown (no config toggle), just dimmed.

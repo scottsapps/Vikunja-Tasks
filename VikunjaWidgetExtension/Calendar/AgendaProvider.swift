@@ -96,7 +96,15 @@ struct AgendaProvider: TimelineProvider {
         let source = EventKitSource(includeAllDay: options.showAllDay, includeDeclined: options.showDeclined)
         do {
             let calendarIDs = try await resolveCalendarIDs(source: source)
-            let events = try await source.events(from: start, to: end, calendarIDs: calendarIDs)
+            var (events, stats) = try await source.eventsWithStats(from: start, to: end, calendarIDs: calendarIDs)
+            // After the all-day / declined filters, before grouping — a hidden declined
+            // copy must never be the one a duplicate group keeps.
+            if options.collapseDuplicates {
+                let before = events.count
+                events = EventDeduplication.collapse(events)
+                stats.collapsedDuplicates = before - events.count
+            }
+            DiagnosticLog.info(stats.logLine(context: "widget"))
             return (DayGrouping.sections(for: events, in: calendar), authorization)
         } catch {
             return ([], authorization)

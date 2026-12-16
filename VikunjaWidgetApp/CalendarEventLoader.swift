@@ -43,6 +43,9 @@ final class CalendarEventLoader {
     /// A reload asked for while one was already running. Dropping it would lose a
     /// change that landed mid-query, so the running load goes round once more.
     private var reloadPending = false
+    /// Last counts written to the log. The list reloads on every activation and calendar
+    /// change, so it logs only when the counts actually move.
+    @ObservationIgnored private var lastLoggedStats: EventFetchStats?
 
     /// Kept alive for the life of the loader **only so `.EKEventStoreChanged` fires**.
     /// EventKit posts that notification from a live store instance; `EventKitSource`
@@ -136,8 +139,19 @@ final class CalendarEventLoader {
             let source = EventKitSource(includeAllDay: options.showAllDay,
                                         includeDeclined: options.showDeclined)
             let all = try await source.calendars()
-            let events = try await source.events(from: start, to: end,
-                                                 calendarIDs: selection.resolvedIDs(in: all))
+            var (events, stats) = try await source.eventsWithStats(
+                from: start, to: end, calendarIDs: selection.resolvedIDs(in: all))
+            // After the all-day / declined filters, before grouping — same order as the
+            // widget, so both surfaces collapse identically.
+            if options.collapseDuplicates {
+                let before = events.count
+                events = EventDeduplication.collapse(events)
+                stats.collapsedDuplicates = before - events.count
+            }
+            if stats != lastLoggedStats {
+                lastLoggedStats = stats
+                DiagnosticLog.info(stats.logLine(context: "scheduled"))
+            }
             // `DayGrouping` already clamps multi-day events to one item per day and
             // applies the total ordering the widget uses — reuse it rather than
             // re-deriving a second, subtly different order for the list.

@@ -139,6 +139,13 @@ struct CalendarSettingsView: View {
             set: { newValue in model.updateOptions { $0.showDeclined = newValue } }
         ))
 
+        Toggle("Collapse duplicate events", isOn: Binding(
+            get: { model.options.collapseDuplicates },
+            set: { newValue in model.updateOptions { $0.collapseDuplicates = newValue } }
+        ))
+        Text("Show events with the same title and time only once, even when they're on more than one calendar.")
+            .font(.caption).foregroundStyle(.secondary)
+
         if let loadError = model.loadError {
             Text(loadError)
                 .font(.caption).foregroundStyle(.red)

@@ -47,7 +47,10 @@ public extension AgendaEvent {
         end: Date,
         isAllDay: Bool = false,
         color: CodableColor = CodableColor(red: 0.2, green: 0.5, blue: 0.9),
-        calendarID: String = "cal-1"
+        calendarID: String = "cal-1",
+        isVideoConference: Bool = false,
+        isDeclined: Bool = false,
+        isTentative: Bool = false
     ) -> AgendaEvent {
         AgendaEvent(
             id: id,
@@ -57,7 +60,10 @@ public extension AgendaEvent {
             end: end,
             isAllDay: isAllDay,
             calendarColor: color,
-            calendarID: calendarID
+            calendarID: calendarID,
+            isVideoConference: isVideoConference,
+            isDeclined: isDeclined,
+            isTentative: isTentative
         )
     }
 }

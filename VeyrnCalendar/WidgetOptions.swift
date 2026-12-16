@@ -3,8 +3,8 @@
 
 import Foundation
 
-/// The widget's non-calendar settings: how far ahead to look, and whether to include
-/// all-day and declined events. The widget has no configuration sheet — these are edited
+/// The widget's non-calendar settings: how far ahead to look, whether to include
+/// all-day and declined events, and whether to collapse duplicates. The widget has no configuration sheet — these are edited
 /// in the app (§11) and read by the provider from the App Group.
 public struct WidgetOptions: Codable, Sendable, Equatable {
     /// Fetch horizon in days. Clamp with `effectiveDaysAhead` before use — it must cover
@@ -15,16 +15,40 @@ public struct WidgetOptions: Codable, Sendable, Equatable {
     /// Include events the current user has declined. Default true: they appear dimmed with
     /// a gear glyph; off hides them entirely.
     public var showDeclined: Bool
+    /// Show events with the same title and time once, even across calendars
+    /// (`EventDeduplication`). Default false.
+    public var collapseDuplicates: Bool
 
-    public static let `default` = WidgetOptions(daysAhead: 14, showAllDay: true, showDeclined: true)
+    public static let `default` = WidgetOptions(daysAhead: 14, showAllDay: true, showDeclined: true,
+                                                collapseDuplicates: false)
 
     /// The sensible editing range for `daysAhead` (a stepper in the app binds to this).
     public static let daysAheadRange = 3...60
 
-    public init(daysAhead: Int = 14, showAllDay: Bool = true, showDeclined: Bool = true) {
+    public init(daysAhead: Int = 14, showAllDay: Bool = true, showDeclined: Bool = true,
+                collapseDuplicates: Bool = false) {
         self.daysAhead = daysAhead
         self.showAllDay = showAllDay
         self.showDeclined = showDeclined
+        self.collapseDuplicates = collapseDuplicates
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case daysAhead, showAllDay, showDeclined, collapseDuplicates
+    }
+
+    /// Hand-written so a key added later decodes as its default instead of failing the
+    /// whole blob — `WidgetOptionsStore.load()` falls back to `.default` on any decode
+    /// error, which would silently reset every saved option. **Any new field must use
+    /// `decodeIfPresent` here.**
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = WidgetOptions.default
+        daysAhead = try c.decodeIfPresent(Int.self, forKey: .daysAhead) ?? d.daysAhead
+        showAllDay = try c.decodeIfPresent(Bool.self, forKey: .showAllDay) ?? d.showAllDay
+        showDeclined = try c.decodeIfPresent(Bool.self, forKey: .showDeclined) ?? d.showDeclined
+        collapseDuplicates = try c.decodeIfPresent(Bool.self, forKey: .collapseDuplicates)
+            ?? d.collapseDuplicates
     }
 
     /// `daysAhead` clamped to something the layout can actually page through.

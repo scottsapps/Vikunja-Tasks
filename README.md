@@ -25,6 +25,12 @@ Beta Builds Available on [TestFlight](https://testflight.apple.com/join/q8GhTkFz
 - **Quick Add** with a natural-language parser: `*tag`, `+project`, `!priority`, dates like `tomorrow`, `next monday`, `in 3 days`, recurrence like `every week`, and reminders like `@3pm` — plus an optional Automatic Reminders setting that gives every new dated task a reminder
 - **Uses Vikunja's API v2** on instances reporting 2.4.0 or later, with automatic fallback to API v1 (reads only; v1 stays the permanent fallback until Vikunja removes it)
 - **Bulk import** — paste or drag in a plain-text list of tasks (created in one request on instances 2.5.0 or later)
+- **Share extension** (macOS + iOS) — turn a web page or selected text into a task from the share sheet, queued if you're offline
+- **Start dates** — tasks that start later stay in a folded "Starts Later" section, and out of the widgets, until their day
+- **Select several tasks** — reschedule, move, label, complete, or delete them together
+- **Undo and Recently Deleted** — take back a delete for a few seconds, or restore from Vikunja's trash on instances 2.8 or later
+- **Saved filters** — filters made in Vikunja's web UI appear in the sidebar (read-only)
+- **Demo mode** — try the app with sample tasks, no server needed
 - **Rich text notes** — Vikunja's HTML task descriptions, with bold/italic/links/bullets
 - **Offline mode** — an outbox queues changes and drains when you're back online; a tappable "pending" pill opens a Pending Changes sheet to see why a change is stuck, retry it, or discard it
 - **Cross-device refresh** — a CloudKit change beacon nudges your other devices to refresh after an edit
@@ -94,7 +100,7 @@ You can create a free TelemetryDeck account and get an App ID at [telemetrydeck.
 make gen
 ```
 
-Always use `make gen` rather than running xcodegen directly — the Makefile regenerates the six entitlements files after each xcodegen run (xcodegen writes them empty). This also means **the entitlements files themselves are generated output: edit the Makefile, never the `.entitlements` files.**
+Always use `make gen` rather than running xcodegen directly — the Makefile regenerates the eight entitlements files after each xcodegen run (xcodegen writes them empty). This also means **the entitlements files themselves are generated output: edit the Makefile, never the `.entitlements` files.**
 
 If you change any user-facing text, run `make strings` afterward to sync the string catalog (`VikunjaCore/Localizable.xcstrings`). `xcodebuild` compiles the catalog but never writes new keys back, so a command-line build silently leaves it stale.
 
@@ -125,10 +131,10 @@ grep -rn "net\.angstreich" --include="*.swift" --include="*.plist" . project.yml
 
 | What | Where |
 |---|---|
-| Bundle ID prefix | `project.yml` — `bundleIdPrefix`, plus the six explicit `PRODUCT_BUNDLE_IDENTIFIER` lines |
+| Bundle ID prefix | `project.yml` — `bundleIdPrefix`, plus the eight explicit `PRODUCT_BUNDLE_IDENTIFIER` lines |
 | Bundle IDs in plists | `VikunjaWidgetApp/Info.plist`, `VikunjaWidgetApp/InfoIOS.plist` (`CFBundleIdentifier`) |
-| **App Group** | `Makefile` (written into all six entitlements files), `VikunjaCore/VikunjaConfig.swift` (`appGroupSuite`), `VikunjaCore/WidgetCache.swift` (`suiteName`) |
-| **Keychain access group** | `Makefile` (all six entitlements) |
+| **App Group** | `Makefile` (written into all eight entitlements files), `VikunjaCore/VikunjaConfig.swift` (`appGroupSuite`), `VikunjaCore/WidgetCache.swift` (`suiteName`) |
+| **Keychain access group** | `Makefile` (all eight entitlements) |
 | **Keychain service** | `VikunjaCore/TokenStore.swift` (`service`) |
 | iCloud container id | `Makefile` (`com.apple.developer.icloud-container-identifiers`, written into the two app entitlements) — `iCloud.net.angstreich.VikunjaWidgetApp`; must also exist as a CloudKit container on your account |
 | Background refresh task id | `VikunjaWidgetApp/BackgroundRefresh.swift` (`taskId`) **and** `InfoIOS.plist` (`BGTaskSchedulerPermittedIdentifiers`) — these two must match |
@@ -146,6 +152,7 @@ The bold rows are the ones that bite silently. The App Group, Keychain access gr
 ```
 VikunjaCore/                 Shared code — models, API client, config, parser, offline outbox, logging
 VikunjaWidgetApp/            App target sources (macOS + iOS, platform-conditional)
+VeyrnShare/                  Share extension sources (shared by macOS and iOS share targets)
 VikunjaWidgetExtension/      Widget extension sources (shared by macOS and iOS widget targets)
 VeyrnCalendar/               Shared calendar code — EventKit source, day grouping/pagination, widget layout views (macOS + iOS only; never Watch)
 VeyrnCalendarTests/          Unit tests for VeyrnCalendar (pagination, day grouping, calendar selection, models)

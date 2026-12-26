@@ -211,8 +211,11 @@ struct VikunjaWidgetAppEntry: App {
             if newPhase == .active { HangWatchdog.resume() } else { HangWatchdog.pause() }
             if newPhase == .active {
                 Task {
+                    store.importSharedTasks()
                     await store.drainOutbox()
-                    await store.refreshIfStale(maxAge: 60, reason: "scenePhase")
+                    // A task the share extension just created isn't in our list
+                    // yet, so "fresh enough" doesn't apply.
+                    await store.refreshIfStale(maxAge: ShareInbox.takeServerChanged() ? 0 : 60, reason: "scenePhase")
                 }
             }
             #if os(iOS)

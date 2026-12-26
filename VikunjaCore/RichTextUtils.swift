@@ -13,7 +13,7 @@ enum RichTextUtils {
 
     // Must be called on the main thread — Foundation's HTML parser uses WebKit internally.
     static func attributedString(from html: String) -> NSAttributedString {
-        let trimmed = html.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = preparedForImport(html).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let data = trimmed.data(using: .utf8) else {
             return NSAttributedString()
         }
@@ -30,6 +30,62 @@ enum RichTextUtils {
         mutable.removeAttribute(.foregroundColor, range: NSRange(location: 0, length: mutable.length))
         normalizeFonts(in: mutable)
         return mutable
+    }
+
+    // MARK: - Formatting the editor can't keep
+
+    /// Things Vikunja's web editor can put in a note that don't survive a trip
+    /// through this editor: importing shows an approximation, and saving an
+    /// edit would replace the original with it.
+    enum UnsupportedContent: CaseIterable {
+        case checklist, table, image, mention, quote, codeBlock, divider
+
+        fileprivate var pattern: String {
+            switch self {
+            case .checklist: return #"<(?:ul|li)\b[^>]*data-(?:type=["']task(?:List|Item)["']|checked=)"#
+            case .table:     return #"<table\b"#
+            case .image:     return #"<img\b"#
+            case .mention:   return #"<mention-user\b|<[^>]+data-type=["']mention["']"#
+            case .quote:     return #"<blockquote\b"#
+            case .codeBlock: return #"<pre\b"#
+            case .divider:   return #"<hr\b"#
+            }
+        }
+    }
+
+    /// What `html` contains that an edit would lose. Empty for almost every
+    /// note; when it isn't, the editor opens the note locked.
+    static func unsupportedContent(in html: String) -> [UnsupportedContent] {
+        guard html.contains("<") else { return [] }
+        return UnsupportedContent.allCases.filter {
+            html.range(of: $0.pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+    }
+
+    /// Rewrites what the parser would mishandle.
+    ///
+    /// - Images: the parser fetches every absolute `src` *synchronously on the
+    ///   main thread*, so one slow or dead image host froze the whole app when
+    ///   its task was opened. They can't be shown either way (no recoverable
+    ///   source on export), so they become a text marker and nothing is fetched.
+    /// - Checklists: the parser drops the checkbox, leaving a plain bullet that
+    ///   doesn't say whether the item is done. Write the state into the text.
+    static func preparedForImport(_ html: String) -> String {
+        guard html.contains("<") else { return html }
+        var out = html
+        func replace(_ pattern: String, with template: String) {
+            out = out.replacingOccurrences(of: pattern, with: template,
+                                           options: [.regularExpression, .caseInsensitive])
+        }
+        replace(#"<img\b[^>]*>"#, with: "[🖼]")
+        // Anything else that loads a remote resource while parsing.
+        replace(#"<(?:link|iframe|object|embed|video|audio|source)\b[^>]*>"#, with: "")
+        for (state, mark) in [("true", "☑"), ("false", "☐")] {
+            replace(#"<li\b[^>]*data-checked=["']"# + state
+                    + #"["'][^>]*>\s*(?:<label\b[^>]*>[\s\S]*?</label>)?\s*((?:<div\b[^>]*>)?\s*(?:<p\b[^>]*>)?)"#,
+                    with: "<li>$1" + mark + " ")
+        }
+        return out
     }
 
     /// The HTML parser falls back to Times New Roman for markup that carries no

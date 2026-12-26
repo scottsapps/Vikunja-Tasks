@@ -47,9 +47,16 @@ struct InlineTaskEditor: View {
     /// they let `save()` leave an untouched description completely alone.
     @State private var importedNotesAttrStr = NSAttributedString()
     @State private var notesEdited = false
+    /// Formatting in this note that saving an edit would lose. While non-empty
+    /// the notes are locked, until the user chooses to edit anyway.
+    @State private var unsupportedNotes: [RichTextUtils.UnsupportedContent] = []
+    @State private var notesUnlocked = false
+    @State private var confirmUnlockNotes = false
     @State private var richContext = RichTextContext()
     @State private var dueDate: Date?
     @State private var hasDueDate: Bool
+    /// The day the task becomes actionable; nil when it has no start date.
+    @State private var startDate: Date?
     @State private var priority: Int
     @State private var selectedLabelIds: Set<Int>
     @State private var selectedProjectId: Int
@@ -60,6 +67,7 @@ struct InlineTaskEditor: View {
 
     // UI state
     @State private var showDatePicker = false
+    @State private var showStartPicker = false
     @State private var showReminderPicker = false
     @State private var showingRepeatSheet = false
     @State private var showFormatting = false
@@ -81,6 +89,7 @@ struct InlineTaskEditor: View {
         let due = task.effectiveDueDate
         _dueDate = State(initialValue: due)
         _hasDueDate = State(initialValue: due != nil)
+        _startDate = State(initialValue: task.effectiveStartDate)
         _priority = State(initialValue: task.priority ?? 0)
         _selectedLabelIds = State(initialValue: Set(task.labels?.map(\.id) ?? []))
         _selectedProjectId = State(initialValue: task.projectId)
@@ -151,6 +160,7 @@ struct InlineTaskEditor: View {
             DiagnosticLog.breadcrumb("editor.htmlImport")
             let html = task.description ?? ""
             let importStart = Date()
+            unsupportedNotes = RichTextUtils.unsupportedContent(in: html)
             notesAttrStr = RichTextUtils.attributedString(from: html)
             importedNotesAttrStr = notesAttrStr
             let importElapsed = Date().timeIntervalSince(importStart)
@@ -161,6 +171,7 @@ struct InlineTaskEditor: View {
             await loadSubtasks()
         }
         .animation(.easeInOut(duration: 0.2), value: showDatePicker)
+        .animation(.easeInOut(duration: 0.2), value: showStartPicker)
         .animation(.easeInOut(duration: 0.2), value: showReminderPicker)
         .animation(.easeInOut(duration: 0.2), value: showFormatting)
         .sheet(isPresented: $showingRepeatSheet) {
@@ -275,16 +286,66 @@ struct InlineTaskEditor: View {
 
     // MARK: - Notes block
 
+    /// True while the note holds formatting an edit would destroy and the user
+    /// hasn't said to go ahead.
+    private var notesLocked: Bool {
+        !unsupportedNotes.isEmpty && !notesUnlocked
+    }
+
+    private var canEditNotes: Bool { !isReadOnly && !notesLocked }
+
+    private var unsupportedNotesList: String {
+        unsupportedNotes.map { kind in
+            switch kind {
+            case .checklist: return String(localized: "checklists", comment: "Kind of note formatting Veyrn can't edit")
+            case .table:     return String(localized: "tables", comment: "Kind of note formatting Veyrn can't edit")
+            case .image:     return String(localized: "images", comment: "Kind of note formatting Veyrn can't edit")
+            case .mention:   return String(localized: "mentions", comment: "Kind of note formatting Veyrn can't edit")
+            case .quote:     return String(localized: "quotes", comment: "Kind of note formatting Veyrn can't edit")
+            case .codeBlock: return String(localized: "code blocks", comment: "Kind of note formatting Veyrn can't edit")
+            case .divider:   return String(localized: "dividers", comment: "Kind of note formatting Veyrn can't edit")
+            }
+        }
+        .formatted(.list(type: .and))
+    }
+
+    private var lockedNotesBar: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Label {
+                Text("These notes use formatting Veyrn can't edit without losing it: \(unsupportedNotesList).")
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "lock.fill")
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(mutedText)
+            Spacer(minLength: 0)
+            Button("Edit Anyway") { confirmUnlockNotes = true }
+                .font(.system(size: 12, weight: .medium))
+                .buttonStyle(.borderless)
+        }
+        .padding(.top, 10)
+        .confirmationDialog("Edit these notes?", isPresented: $confirmUnlockNotes, titleVisibility: .visible) {
+            Button("Edit Anyway") { notesUnlocked = true }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("If you change the notes here, saving replaces this formatting with plain text: \(unsupportedNotesList). To keep it, edit the notes in Vikunja on the web.")
+        }
+    }
+
     private var notesBlock: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if showFormatting {
+            if showFormatting && canEditNotes {
                 RichTextToolbar(richContext: richContext)
                     .padding(.bottom, 8)
             }
             RichTextEditor(attributedText: $notesAttrStr, richContext: richContext,
-                           onUserEdit: { notesEdited = true }, isEditable: !isReadOnly)
+                           onUserEdit: { notesEdited = true }, isEditable: canEditNotes)
                 .frame(minHeight: 60, idealHeight: 90, maxHeight: 180)
                 .padding(.trailing, 42)
+            if notesLocked && !isReadOnly {
+                lockedNotesBar
+            }
         }
         .padding(15)
         .overlay(alignment: .topTrailing) {
@@ -303,9 +364,9 @@ struct InlineTaskEditor: View {
             }
             .buttonStyle(.plain)
             .padding(11)
-            .opacity(isReadOnly ? 0 : 1)
-            .accessibilityHidden(isReadOnly)
-            .disabled(isReadOnly)
+            .opacity(canEditNotes ? 1 : 0)
+            .accessibilityHidden(!canEditNotes)
+            .disabled(!canEditNotes)
         }
         .background(insetBg)
         .clipShape(RoundedRectangle(cornerRadius: 18))
@@ -318,7 +379,7 @@ struct InlineTaskEditor: View {
             FlowLayout(hSpacing: 8, vSpacing: 8) {
                 if hasDueDate, let d = dueDate {
                     chip(icon: "calendar", label: dateChipLabel(d), bg: dueBg, fg: dueFg) {
-                        withAnimation { showDatePicker.toggle(); showReminderPicker = false }
+                        withAnimation { showDatePicker.toggle(); showReminderPicker = false; showStartPicker = false }
                     }
                     .contextMenu {
                         Button("Clear due date", role: .destructive) {
@@ -328,9 +389,21 @@ struct InlineTaskEditor: View {
                     }
                 }
 
+                if let startDate {
+                    chip(icon: "calendar.badge.clock", label: startChipLabel(startDate), bg: priNeutralBg, fg: priNeutralFg) {
+                        withAnimation { showStartPicker.toggle(); showDatePicker = false; showReminderPicker = false }
+                    }
+                    .contextMenu {
+                        Button("Clear start date", role: .destructive) {
+                            self.startDate = nil
+                            withAnimation { showStartPicker = false }
+                        }
+                    }
+                }
+
                 if hasReminder {
                     chip(icon: "bell", label: reminderChipLabel(), bg: remBg, fg: remFg) {
-                        withAnimation { showReminderPicker.toggle(); showDatePicker = false }
+                        withAnimation { showReminderPicker.toggle(); showDatePicker = false; showStartPicker = false }
                     }
                     .contextMenu {
                         Button("Clear reminder", role: .destructive) {
@@ -395,6 +468,13 @@ struct InlineTaskEditor: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
+            if showStartPicker, startDate != nil {
+                StartDatePicker(date: $startDate) {
+                    withAnimation { showStartPicker = false }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
             if showReminderPicker {
                 DatePicker(
                     "Remind me at",
@@ -442,6 +522,12 @@ struct InlineTaskEditor: View {
                     hasDueDate = true
                     dueDate = VikunjaAPI.applyDefaultTime(Date())
                     withAnimation { showDatePicker = true }
+                }
+            }
+            if startDate == nil {
+                Button("Start Date") {
+                    startDate = StartDatePicker.suggested(due: dueDate)
+                    withAnimation { showStartPicker = true; showDatePicker = false; showReminderPicker = false }
                 }
             }
             if !hasReminder {
@@ -678,6 +764,10 @@ struct InlineTaskEditor: View {
         DayLabel.compact(date)
     }
 
+    private func startChipLabel(_ date: Date) -> String {
+        StartDatePicker.chipLabel(date)
+    }
+
     private func reminderChipLabel() -> String {
         let fmt = DateFormatter(); fmt.dateStyle = .short; fmt.timeStyle = .short
         return fmt.string(from: reminderDate)
@@ -802,6 +892,17 @@ struct InlineTaskEditor: View {
             }
         }
 
+        let originalStart = task.effectiveStartDate
+        if let startDate {
+            if originalStart == nil || !Calendar.current.isDate(startDate, inSameDayAs: originalStart!) {
+                update.startDate = VikunjaAPI.startOfDay(startDate)
+                changedFields.append("startDate")
+            }
+        } else if originalStart != nil {
+            update.clearStartDate = true
+            changedFields.append("startDate")
+        }
+
         let originalPriority = task.priority ?? 0
         if priority != originalPriority {
             if priority == 0 { update.clearPriority = true } else { update.priority = priority }
@@ -844,6 +945,7 @@ struct InlineTaskEditor: View {
 
         let hasChanges = update.title != nil || update.description != nil
             || update.dueDate != nil || update.clearDueDate
+            || update.startDate != nil || update.clearStartDate == true
             || update.priority != nil || update.clearPriority
             || update.labelIds != nil || update.projectId != nil
             || update.reminders != nil || update.repeatAfter != nil

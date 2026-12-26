@@ -106,15 +106,29 @@ struct RichTextEditor: NSViewRepresentable {
                           let storage = textView.textStorage else { return }
                     self.withProgrammaticUpdate {
                         storage.beginEditing()
-                        storage.removeAttribute(.link, range: NSRange(location: 0, length: storage.length))
+                        // Only ever *add* links, and only where there is none.
+                        // This used to clear every link first, which dropped
+                        // named ones ("the spec" → https://…): the detector
+                        // finds bare URLs in the text, never a link whose
+                        // address isn't written out. The next edit then saved
+                        // the note without them (GitHub issue #10).
                         for match in matches {
-                            guard let url = match.url else { continue }
+                            guard let url = match.url,
+                                  !Self.hasLink(in: storage, range: match.range) else { continue }
                             storage.addAttribute(.link, value: url, range: match.range)
                         }
                         storage.endEditing()
                     }
                 }
             }
+        }
+
+        private static func hasLink(in storage: NSTextStorage, range: NSRange) -> Bool {
+            var found = false
+            storage.enumerateAttribute(.link, in: range, options: []) { value, _, stop in
+                if value != nil { found = true; stop.pointee = true }
+            }
+            return found
         }
 
         /// Set while we push a value into the text view ourselves, so the edits that

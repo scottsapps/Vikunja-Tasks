@@ -23,7 +23,7 @@ settings:
     STRING_CATALOG_GENERATE_SYMBOLS: YES
     SWIFT_EMIT_LOC_STRINGS: YES
     ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
-    CURRENT_PROJECT_VERSION: 133
+    CURRENT_PROJECT_VERSION: 134
 
 configFiles:
   Debug: Signing.xcconfig
@@ -35,6 +35,7 @@ schemes:
       targets:
         VikunjaWidgetApp: all
         VikunjaWidgetExtension: all
+        VeyrnShare: all
         VeyrnCalendarTests: [test]
     run:
       config: Debug
@@ -54,6 +55,7 @@ schemes:
       targets:
         VikunjaWidgetAppIOS: all
         VikunjaWidgetExtensionIOS: all
+        VeyrnShareIOS: all
     run:
       config: Debug
     test:
@@ -92,7 +94,7 @@ targets:
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: net.angstreich.VikunjaWidgetApp
       PRODUCT_NAME: Veyrn
-      MARKETING_VERSION: "3.6.7"
+      MARKETING_VERSION: "4.0.0"
       GENERATE_INFOPLIST_FILE: NO
       INFOPLIST_FILE: VikunjaWidgetApp/Info.plist
       MACOSX_DEPLOYMENT_TARGET: "14.0"
@@ -104,6 +106,8 @@ targets:
       ASSETCATALOG_COMPILER_APPICON_NAME: AppIconMac
     dependencies:
       - target: VikunjaWidgetExtension
+        embed: true
+      - target: VeyrnShare
         embed: true
       - package: TelemetryDeck
       - sdk: CloudKit.framework
@@ -129,7 +133,7 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: net.angstreich.VikunjaWidgetApp.VikunjaWidgetExtension
-      MARKETING_VERSION: "3.6.7"
+      MARKETING_VERSION: "4.0.0"
       GENERATE_INFOPLIST_FILE: NO
       MACOSX_DEPLOYMENT_TARGET: "14.0"
       ENABLE_HARDENED_RUNTIME: YES
@@ -139,6 +143,27 @@ targets:
       - sdk: SwiftUI.framework
       - sdk: AppIntents.framework
       - sdk: EventKit.framework
+
+  VeyrnShare:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: VeyrnShare
+      - path: VikunjaCore
+    entitlements:
+      path: VeyrnShare/VeyrnShare.entitlements
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: net.angstreich.VikunjaWidgetApp.VeyrnShare
+      PRODUCT_NAME: VeyrnShare
+      MARKETING_VERSION: "4.0.0"
+      GENERATE_INFOPLIST_FILE: NO
+      INFOPLIST_FILE: VeyrnShare/Info.plist
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      ENABLE_HARDENED_RUNTIME: YES
+      SKIP_INSTALL: YES
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
 
   # ── iOS ──────────────────────────────────────────────────────────────────
 
@@ -157,13 +182,15 @@ targets:
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: net.angstreich.VikunjaWidgetApp
       PRODUCT_NAME: Veyrn
-      MARKETING_VERSION: "3.6.7"
+      MARKETING_VERSION: "4.0.0"
       GENERATE_INFOPLIST_FILE: NO
       INFOPLIST_FILE: VikunjaWidgetApp/InfoIOS.plist
       IPHONEOS_DEPLOYMENT_TARGET: "17.0"
       ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - target: VikunjaWidgetExtensionIOS
+        embed: true
+      - target: VeyrnShareIOS
         embed: true
       - target: VikunjaWidgetWatch
         embed: true
@@ -182,7 +209,7 @@ targets:
       path: VikunjaWidgetExtension/VikunjaWidgetExtensionIOS.entitlements
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: net.angstreich.VikunjaWidgetApp.VikunjaWidgetExtension
-      MARKETING_VERSION: "3.6.7"
+      MARKETING_VERSION: "4.0.0"
       GENERATE_INFOPLIST_FILE: NO
       INFOPLIST_FILE: VikunjaWidgetExtension/Info.plist
       IPHONEOS_DEPLOYMENT_TARGET: "17.0"
@@ -192,6 +219,26 @@ targets:
       - sdk: SwiftUI.framework
       - sdk: AppIntents.framework
       - sdk: EventKit.framework
+
+  VeyrnShareIOS:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: VeyrnShare
+      - path: VikunjaCore
+    entitlements:
+      path: VeyrnShare/VeyrnShareIOS.entitlements
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: net.angstreich.VikunjaWidgetApp.VeyrnShare
+      PRODUCT_NAME: VeyrnShare
+      MARKETING_VERSION: "4.0.0"
+      GENERATE_INFOPLIST_FILE: NO
+      INFOPLIST_FILE: VeyrnShare/Info.plist
+      IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+      SKIP_INSTALL: YES
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
 
   # ── watchOS ──────────────────────────────────────────────────────────────
   VikunjaWidgetWatch:
@@ -210,6 +257,7 @@ targets:
           - ColorUtils.swift
           - ErrorMessages.swift
           - DiagnosticLog.swift
+          - DemoServer.swift
           - DayLabel.swift
           - Localizable.xcstrings
     entitlements:
@@ -217,7 +265,7 @@ targets:
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: net.angstreich.VikunjaWidgetApp.watchkitapp
       PRODUCT_NAME: Veyrn
-      MARKETING_VERSION: "3.6.7"
+      MARKETING_VERSION: "4.0.0"
       GENERATE_INFOPLIST_FILE: NO
       INFOPLIST_FILE: VikunjaWidgetWatch/Info.plist
       WATCHOS_DEPLOYMENT_TARGET: "10.0"
@@ -242,13 +290,14 @@ targets:
           - VikunjaAPI.swift
           - ErrorMessages.swift
           - DiagnosticLog.swift
+          - DemoServer.swift
           - DayLabel.swift
           - Localizable.xcstrings
     entitlements:
       path: VikunjaWidgetWatchExtension/VikunjaWidgetWatchExtension.entitlements
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: net.angstreich.VikunjaWidgetApp.watchkitapp.widget
-      MARKETING_VERSION: "3.6.7"
+      MARKETING_VERSION: "4.0.0"
       GENERATE_INFOPLIST_FILE: NO
       INFOPLIST_FILE: VikunjaWidgetWatchExtension/Info.plist
       WATCHOS_DEPLOYMENT_TARGET: "10.0"

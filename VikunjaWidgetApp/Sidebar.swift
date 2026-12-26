@@ -61,14 +61,15 @@ struct Sidebar: View {
                     }
                 }
             } header: {
-                HStack {
-                    Text("Projects")
-                    Spacer()
-                    Button { showNewProject = true } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 11, weight: .semibold))
+                projectsHeader
+            }
+
+            if !store.savedFilters.isEmpty {
+                Section("Filters") {
+                    ForEach(store.savedFilters) { filter in
+                        Label(filter.title, systemImage: "line.3.horizontal.decrease.circle")
+                            .tag(SidebarItem.savedFilter(filter.id))
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }
@@ -111,20 +112,19 @@ struct Sidebar: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            deleteProjectMessage(for: projectToDelete)
+            DeleteProjectMessage(project: projectToDelete, store: store)
         }
     }
 
-    /// The delete-confirmation body. Vikunja deletes a project's sub-projects
-    /// along with it, so when there are any, the copy says so and names the
-    /// count rather than understating what will happen.
-    @ViewBuilder
-    private func deleteProjectMessage(for project: VikunjaProject?) -> some View {
-        let subCount = project.map { store.descendantProjectCount(for: $0) } ?? 0
-        if subCount > 0 {
-            Text("This will also delete ^[\(subCount) sub-project](inflect: true) and all of their tasks. This can't be undone.")
-        } else {
-            Text("All tasks in this project will be permanently deleted.")
+    private var projectsHeader: some View {
+        HStack {
+            Text("Projects")
+            Spacer()
+            Button { showNewProject = true } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -166,13 +166,13 @@ struct Sidebar: View {
         if row.hasChildren && !row.expanded {
             return store.rolledUpTaskCount(for: row.project)
         }
-        return store.tasks(for: row.project).count
+        return store.activeCount(store.tasks(for: row.project))
     }
 
     // MARK: - Helpers
 
     private var inboxCount: Int {
-        store.inboxTasks().count
+        store.activeCount(store.inboxTasks())
     }
 
     private var todayCount: Int {
@@ -182,5 +182,29 @@ struct Sidebar: View {
             guard let d = $0.effectiveDueDate else { return false }
             return cal.startOfDay(for: d) <= today
         }.count
+    }
+}
+
+/// The project delete-confirmation body, for the sidebar and the iPhone list.
+/// Vikunja deletes a project's sub-projects along with it, so when there are
+/// any, the copy names the count rather than understating what will happen —
+/// and says whether it can be undone, which depends on the server.
+struct DeleteProjectMessage: View {
+    let project: VikunjaProject?
+    var store: TaskStore
+
+    var body: some View {
+        let subCount = project.map { store.descendantProjectCount(for: $0) } ?? 0
+        let days = VikunjaAPI.trashRetentionDays
+        switch (subCount > 0, VikunjaAPI.supportsTrash) {
+        case (true, true):
+            Text(inflected: AttributedString(localized: "This will also delete ^[\(subCount) sub-project](inflect: true) and all of their tasks. You can restore them from Recently Deleted in the Logbook for \(days) days."))
+        case (true, false):
+            Text(inflected: AttributedString(localized: "This will also delete ^[\(subCount) sub-project](inflect: true) and all of their tasks. This can't be undone."))
+        case (false, true):
+            Text("All tasks in this project will be deleted too. You can restore it from Recently Deleted in the Logbook for \(days) days.")
+        case (false, false):
+            Text("All tasks in this project will be permanently deleted.")
+        }
     }
 }

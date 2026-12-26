@@ -83,6 +83,8 @@ struct SettingsView: View {
 
                     onboardingForm
 
+                    demoSection
+
                     // Kept in both layouts, so someone who cannot sign in still has a
                     // way to report why.
                     helpSection
@@ -646,6 +648,40 @@ struct SettingsView: View {
         !name.trimmingCharacters(in: .whitespaces).isEmpty &&
         !host.trimmingCharacters(in: .whitespaces).isEmpty &&
         !token.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    // MARK: - Demo mode
+
+    private var demoSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("No server yet?")
+                .font(.headline)
+            Button {
+                startDemo()
+            } label: {
+                Label("Try the Demo", systemImage: "play.circle")
+            }
+            .buttonStyle(.bordered)
+            Text("Explore Veyrn with sample tasks. They stay on this device, and you can delete the demo in Settings at any time.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func startDemo() {
+        let account = VeyrnAccount(
+            id: UUID(),
+            name: String(localized: "Demo", comment: "Name of the demo-mode account"),
+            host: DemoServer.host
+        )
+        DemoServer.reset()
+        errorMessage = nil
+        guard (try? VikunjaConfig.addAccount(account, token: DemoServer.token)) != nil else { return }
+        WidgetCenter.shared.reloadAllTimelines()
+        Task {
+            await store.switchAccount(to: account.id, reason: .newAccount)
+            reload()
+            onSave?()
+        }
     }
 
     private func getStarted() {

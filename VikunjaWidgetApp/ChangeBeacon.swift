@@ -126,7 +126,7 @@ enum ChangeBeacon {
     /// rapid series of edits produces one beacon write, not thirty. A no-op
     /// when unconfigured, signed out of iCloud, or disabled this session.
     static func publish(reason: String) {
-        guard VikunjaConfig.isConfigured, !VikunjaConfig.host.isEmpty, !disabledForSession else { return }
+        guard VikunjaConfig.isConfigured, !VikunjaConfig.host.isEmpty, !VikunjaConfig.isDemo, !disabledForSession else { return }
         pendingReasons.append(reason)
         pendingPublishTask?.cancel()
         pendingPublishTask = Task {
@@ -140,7 +140,7 @@ enum ChangeBeacon {
         let reasons = pendingReasons
         pendingReasons = []
         guard !reasons.isEmpty else { return }
-        guard VikunjaConfig.isConfigured, !VikunjaConfig.host.isEmpty, !disabledForSession else { return }
+        guard VikunjaConfig.isConfigured, !VikunjaConfig.host.isEmpty, !VikunjaConfig.isDemo, !disabledForSession else { return }
 
         do {
             try await ensureZoneExists()

@@ -35,6 +35,8 @@ struct QuickAddSheet: View {
     // Expanded metadata
     @State private var expandedHasDueDate = false
     @State private var expandedDueDate: Date? = nil
+    @State private var expandedStartDate: Date? = nil
+    @State private var showExpandedStartPicker = false
     @State private var expandedPriority: Int = 0
     @State private var expandedProjectId: Int? = nil
     @State private var expandedLabelIds: Set<Int> = []
@@ -268,7 +270,7 @@ struct QuickAddSheet: View {
 
                 if expandedHasDueDate, let d = expandedDueDate {
                     chip(icon: "calendar", label: dateChipLabel(d), bg: dueBg, fg: dueFg) {
-                        withAnimation { showExpandedDatePicker.toggle(); showExpandedReminderPicker = false }
+                        withAnimation { showExpandedDatePicker.toggle(); showExpandedReminderPicker = false; showExpandedStartPicker = false }
                     }
                     .contextMenu {
                         Button("Clear due date", role: .destructive) {
@@ -278,9 +280,15 @@ struct QuickAddSheet: View {
                     }
                 }
 
+                if let start = expandedStartDate {
+                    chip(icon: "calendar.badge.clock", label: StartDatePicker.chipLabel(start), bg: priNeutralBg, fg: priNeutralFg) {
+                        withAnimation { showExpandedStartPicker.toggle(); showExpandedDatePicker = false; showExpandedReminderPicker = false }
+                    }
+                }
+
                 if expandedHasReminder {
                     chip(icon: "bell", label: reminderChipLabel(), bg: remBg, fg: remFg) {
-                        withAnimation { showExpandedReminderPicker.toggle(); showExpandedDatePicker = false }
+                        withAnimation { showExpandedReminderPicker.toggle(); showExpandedDatePicker = false; showExpandedStartPicker = false }
                     }
                     .contextMenu {
                         Button("Clear reminder", role: .destructive) {
@@ -340,6 +348,13 @@ struct QuickAddSheet: View {
                 )
                 .datePickerStyle(.graphical)
                 .padding(.horizontal, 4)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+
+            if showExpandedStartPicker, expandedStartDate != nil {
+                StartDatePicker(date: $expandedStartDate) {
+                    withAnimation { showExpandedStartPicker = false }
+                }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
 
@@ -518,6 +533,12 @@ struct QuickAddSheet: View {
                         expandedReminderDate = auto
                     }
                     withAnimation { showExpandedDatePicker = true }
+                }
+            }
+            if expandedStartDate == nil {
+                Button("Start Date") {
+                    expandedStartDate = StartDatePicker.suggested(due: expandedDueDate)
+                    withAnimation { showExpandedStartPicker = true; showExpandedDatePicker = false; showExpandedReminderPicker = false }
                 }
             }
             if !expandedHasReminder {
@@ -761,7 +782,7 @@ struct QuickAddSheet: View {
                         $0.title.lowercased() == title.lowercased()
                     }) {
                         resolvedLabels.append(existing)
-                    } else if store.reachability.isOnline {
+                    } else if store.canReachServer {
                         if let created = try? await VikunjaAPI.createLabel(title: title) {
                             resolvedLabels.append(created)
                             await MainActor.run { store.labels.append(created) }
@@ -798,6 +819,7 @@ struct QuickAddSheet: View {
                     reminders: effectiveReminders,
                     repeatAfter: effectiveRepeatAfter,
                     repeatMode: effectiveRepeatMode,
+                    startDate: isExpanded ? expandedStartDate : nil,
                     source: telemetrySource
                 )
             } else {
@@ -811,6 +833,7 @@ struct QuickAddSheet: View {
                     reminders: effectiveReminders,
                     repeatAfter: effectiveRepeatAfter,
                     repeatMode: effectiveRepeatMode,
+                    startDate: isExpanded ? expandedStartDate : nil,
                     subtaskTitles: pendingSubtasks,
                     source: telemetrySource
                 )

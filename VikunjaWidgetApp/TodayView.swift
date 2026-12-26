@@ -5,6 +5,7 @@ struct TodayView: View {
 
     /// Owned here, not by `TaskListView` — the list stays a pure view over whatever it
     /// is handed, so Inbox/Project/Logbook keep passing no events at all.
+    @State private var selection = TaskSelection()
     @State private var calendar = CalendarEventLoader()
 
     @Environment(\.scenePhase) private var scenePhase
@@ -14,14 +15,15 @@ struct TodayView: View {
             tasks: store.upcomingTasks(),
             mode: .byDate,
             suppressUpcomingDueDate: true,
-            events: calendar.eventsByDay
+            events: calendar.eventsByDay,
+            selection: selection
         )
         .navigationTitle("Scheduled")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .quickAddToolbarItem(store: store)
-        .taskListRefreshToolbar(store: store) { await calendar.load() }
+        .taskListRefreshToolbar(store: store, selection: selection) { await calendar.load() }
         .refreshable {
             await store.refresh()
             await calendar.load()

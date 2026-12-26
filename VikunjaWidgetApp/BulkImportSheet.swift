@@ -345,7 +345,7 @@ struct BulkImportSheet: View {
         for title in spec.labelTitles {
             if let existing = store.labels.first(where: { $0.title.lowercased() == title.lowercased() }) {
                 resolvedLabels.append(existing)
-            } else if store.reachability.isOnline {
+            } else if store.canReachServer {
                 if let created = try? await VikunjaAPI.createLabel(title: title) {
                     resolvedLabels.append(created)
                     await MainActor.run { store.labels.append(created) }

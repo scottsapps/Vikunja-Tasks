@@ -14,6 +14,8 @@ enum TaskMerger {
         // Track which client UUID maps to which placeholder ID for in-merge lookup.
         var placeholderByClient: [UUID: Int] = [:]
 
+        var deletedIds: Set<Int> = []
+
         for op in ops {
             switch op.kind {
             case .create(let payload, let placeholderId):
@@ -36,6 +38,11 @@ enum TaskMerger {
                 guard let id = resolveId(op.ref, placeholderByClient: placeholderByClient),
                       let existing = byId[id] else { continue }
                 byId[id] = setDone(existing, done: false)
+
+            case .delete:
+                guard let id = resolveId(op.ref, placeholderByClient: placeholderByClient) else { continue }
+                byId[id] = nil
+                deletedIds.insert(id)
 
             case .relation(let parentRef, let childRef, let kind, let add):
                 // Attach/detach placeholder subtask under the parent task so offline-created
@@ -78,6 +85,20 @@ enum TaskMerger {
             }
         }
 
+        // A deleted subtask also lives on as a copy inside its parent.
+        if !deletedIds.isEmpty {
+            for (id, task) in byId {
+                guard let relations = task.relatedTasks,
+                      relations.values.contains(where: { $0.contains { deletedIds.contains($0.id) } })
+                else { continue }
+                var task = task
+                task.relatedTasks = relations
+                    .mapValues { $0.filter { !deletedIds.contains($0.id) } }
+                    .filter { !$0.value.isEmpty }
+                byId[id] = task
+            }
+        }
+
         return Array(byId.values)
     }
 
@@ -110,7 +131,10 @@ enum TaskMerger {
             updated: nil,
             priority: payload.priority,
             reminders: reminders.isEmpty ? nil : reminders,
-            relatedTasks: nil
+            repeatAfter: payload.repeatAfter,
+            repeatMode: payload.repeatMode,
+            relatedTasks: nil,
+            startDate: payload.startDate.map { formatter.string(from: $0) }
         )
     }
 
@@ -119,63 +143,58 @@ enum TaskMerger {
         to task: VikunjaTask,
         labelDirectory: [Int: VikunjaLabel]
     ) -> VikunjaTask {
+        // Mutate a copy rather than rebuild field by field: a memberwise rebuild
+        // silently drops every field it doesn't name, which is how a queued
+        // edit used to make a repeating task look like it had stopped repeating.
         let formatter = ISO8601DateFormatter()
-        var newDue = task.dueDate
+        var out = task
+        if let title = update.title { out.title = title }
+        if let description = update.description { out.description = description }
+        if let projectId = update.projectId { out.projectId = projectId }
+
         if update.clearDueDate {
-            newDue = nil
+            out.dueDate = nil
         } else if let d = update.dueDate {
-            newDue = formatter.string(from: d)
+            out.dueDate = formatter.string(from: d)
         }
 
-        var newPriority = task.priority
+        if update.clearStartDate == true {
+            out.startDate = nil
+        } else if let d = update.startDate {
+            out.startDate = formatter.string(from: d)
+        }
+
         if update.clearPriority {
-            newPriority = nil
+            out.priority = nil
         } else if let p = update.priority {
-            newPriority = p
+            out.priority = p
         }
 
-        var newLabels = task.labels
         if let ids = update.labelIds {
             // Resolve names from existing task labels first, falling back to directory.
             var lookup: [Int: VikunjaLabel] = [:]
             for label in task.labels ?? [] { lookup[label.id] = label }
             for (id, label) in labelDirectory { lookup[id] = label }
-            newLabels = ids.map { lookup[$0] ?? VikunjaLabel(id: $0, title: "", hexColor: nil) }
+            out.labels = ids.map { lookup[$0] ?? VikunjaLabel(id: $0, title: "", hexColor: nil) }
         }
 
-        var newReminders = task.reminders
         if let dates = update.reminders {
-            newReminders = dates.map { VikunjaReminder(reminder: formatter.string(from: $0)) }
+            out.reminders = dates.map { VikunjaReminder(reminder: formatter.string(from: $0)) }
         }
 
-        return VikunjaTask(
-            id: task.id,
-            title: update.title ?? task.title,
-            done: task.done,
-            dueDate: newDue,
-            projectId: update.projectId ?? task.projectId,
-            labels: newLabels,
-            description: update.description ?? task.description,
-            updated: task.updated,
-            priority: newPriority,
-            reminders: newReminders,
-            relatedTasks: task.relatedTasks
-        )
+        if update.clearRepeat {
+            out.repeatAfter = nil
+            out.repeatMode = nil
+        } else if let repeatAfter = update.repeatAfter {
+            out.repeatAfter = repeatAfter
+            out.repeatMode = update.repeatMode ?? 0
+        }
+        return out
     }
 
     private static func setDone(_ task: VikunjaTask, done: Bool) -> VikunjaTask {
-        VikunjaTask(
-            id: task.id,
-            title: task.title,
-            done: done,
-            dueDate: task.dueDate,
-            projectId: task.projectId,
-            labels: task.labels,
-            description: task.description,
-            updated: task.updated,
-            priority: task.priority,
-            reminders: task.reminders,
-            relatedTasks: task.relatedTasks
-        )
+        var out = task
+        out.done = done
+        return out
     }
 }

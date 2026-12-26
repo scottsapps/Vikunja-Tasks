@@ -262,14 +262,16 @@ enum DiagnosticLog {
     // MARK: - Process identity
 
     private enum ProcessKind: String {
-        case app, widget, watch
+        case app, widget, watch, share
     }
 
     private static let processKind: ProcessKind = {
         #if os(watchOS)
         return .watch
         #else
-        return Bundle.main.bundleURL.pathExtension == "appex" ? .widget : .app
+        guard Bundle.main.bundleURL.pathExtension == "appex" else { return .app }
+        // Its own file: two extensions writing one log would interleave.
+        return Bundle.main.bundleIdentifier?.hasSuffix(".VeyrnShare") == true ? .share : .widget
         #endif
     }()
 
@@ -278,6 +280,7 @@ enum DiagnosticLog {
         case .app: return "veyrn-app.log"
         case .widget: return "veyrn-widget.log"
         case .watch: return "veyrn-watch.log"
+        case .share: return "veyrn-share.log"
         }
     }
 
@@ -286,10 +289,11 @@ enum DiagnosticLog {
         case .app: return 512 * 1024
         case .widget: return 256 * 1024
         case .watch: return 128 * 1024
+        case .share: return 64 * 1024
         }
     }
 
-    private static let knownLogFileNames = ["veyrn-app.log", "veyrn-widget.log", "veyrn-watch.log"]
+    private static let knownLogFileNames = ["veyrn-app.log", "veyrn-widget.log", "veyrn-watch.log", "veyrn-share.log"]
 
     // MARK: - Storage
 
@@ -526,6 +530,7 @@ enum DiagnosticLog {
     static let serverSupportsV2DefaultsKey = "diag.serverSupportsV2"
     static let serverSupportsBulkCreateDefaultsKey = "diag.serverSupportsBulkCreate"
     static let serverSupportsDefaultDueTimeDefaultsKey = "diag.serverSupportsDefaultDueTime"
+    static let serverSupportsTrashDefaultsKey = "diag.serverSupportsTrash"
     /// The server's `service.maxitemsperpage` from `/info`, written by the same
     /// probe. Absent until it lands; `VikunjaAPI.pageSize(_:)` falls back to
     /// what each call asks for.

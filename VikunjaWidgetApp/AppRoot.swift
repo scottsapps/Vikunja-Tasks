@@ -127,6 +127,8 @@ enum SidebarItem: Hashable {
     case today
     case logbook
     case project(Int)
+    /// A Vikunja saved filter, by the (negative) id the server lists it under.
+    case savedFilter(Int)
 
     /// Stable string form for persistence: `@SceneStorage` window/tab
     /// restoration on macOS, the launch-page settings in UserDefaults on iOS.
@@ -138,6 +140,7 @@ enum SidebarItem: Hashable {
         case .today: return "today"
         case .logbook: return "logbook"
         case .project(let id): return "project:\(id)"
+        case .savedFilter(let id): return "filter:\(id)"
         }
     }
 
@@ -147,9 +150,13 @@ enum SidebarItem: Hashable {
         case "today": self = .today
         case "logbook": self = .logbook
         default:
-            guard storageKey.hasPrefix("project:"),
-                  let id = Int(storageKey.dropFirst("project:".count)) else { return nil }
-            self = .project(id)
+            if storageKey.hasPrefix("project:"), let id = Int(storageKey.dropFirst("project:".count)) {
+                self = .project(id)
+            } else if storageKey.hasPrefix("filter:"), let id = Int(storageKey.dropFirst("filter:".count)) {
+                self = .savedFilter(id)
+            } else {
+                return nil
+            }
         }
     }
 }
@@ -279,6 +286,7 @@ struct AppRoot: View {
         .onChange(of: store.projects) { _, projects in
             pruneVanishedProject(from: projects)
         }
+        .onChange(of: store.savedFilters) { pruneVanishedProject(from: store.projects) }
         #if os(iOS)
         .onChange(of: scenePhase) { _, phase in
             // The opening page is applied on the way *out*, not on the way
@@ -379,8 +387,8 @@ struct AppRoot: View {
     private var pendingStatusBar: some View {
         if VikunjaConfig.isConfigured {
             OfflinePill(
-                isOnline: store.reachability.isOnline,
-                pendingCount: store.outbox.ops.count,
+                isOnline: store.canReachServer,
+                pendingCount: store.pendingChangeCount,
                 isReconnecting: store.transientRefreshFailure,
                 isUpdating: store.isShowingStaleData,
                 onTapPending: { showPendingChanges = true }
@@ -401,7 +409,7 @@ struct AppRoot: View {
                     NavigationLink(value: SidebarItem.inbox) {
                         Label("Inbox", systemImage: "tray.fill")
                     }
-                    .badge(store.inboxTasks().count)
+                    .badge(store.activeCount(store.inboxTasks()))
 
                     NavigationLink(value: SidebarItem.today) {
                         Label("Scheduled", systemImage: "star.fill")
@@ -465,6 +473,16 @@ struct AppRoot: View {
                         }
                     }
                 }
+
+                if !store.savedFilters.isEmpty {
+                    Section("Filters") {
+                        ForEach(store.savedFilters) { filter in
+                            NavigationLink(value: SidebarItem.savedFilter(filter.id)) {
+                                Label(filter.title, systemImage: "line.3.horizontal.decrease.circle")
+                            }
+                        }
+                    }
+                }
             }
             #if os(iOS)
             .listStyle(.insetGrouped)
@@ -478,7 +496,7 @@ struct AppRoot: View {
             .navigationDestination(for: SidebarItem.self) { item in
                 Group {
                     if !searchText.isEmpty {
-                        TaskListView(tasks: searchResults(for: item), mode: item == .logbook ? .byCompletionDate : .byDate)
+                        TaskListView(tasks: searchResults(for: item), mode: item == .logbook ? .byCompletionDate : .byDate, separatesDeferred: false)
                             .navigationTitle("Search Results")
                     } else {
                         destinationView(for: item)
@@ -540,21 +558,8 @@ struct AppRoot: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                deleteProjectMessage(for: projectToDelete)
+                DeleteProjectMessage(project: projectToDelete, store: store)
             }
-        }
-    }
-
-    /// Delete-confirmation body for the iPhone project list. Vikunja deletes a
-    /// project's sub-projects with it, so when there are any the copy names the
-    /// count instead of understating what happens.
-    @ViewBuilder
-    private func deleteProjectMessage(for project: VikunjaProject?) -> some View {
-        let subCount = project.map { store.descendantProjectCount(for: $0) } ?? 0
-        if subCount > 0 {
-            Text("This will also delete ^[\(subCount) sub-project](inflect: true) and all of their tasks. This can't be undone.")
-        } else {
-            Text("All tasks in this project will be permanently deleted.")
         }
     }
 
@@ -566,7 +571,7 @@ struct AppRoot: View {
         } detail: {
             Group {
                 if !searchText.isEmpty {
-                    TaskListView(tasks: searchResults(for: selection), mode: selection == .logbook ? .byCompletionDate : .byDate)
+                    TaskListView(tasks: searchResults(for: selection), mode: selection == .logbook ? .byCompletionDate : .byDate, separatesDeferred: false)
                         .navigationTitle("Search Results")
                 } else {
                     destinationView(for: selection)
@@ -608,7 +613,7 @@ struct AppRoot: View {
                 .help("Bulk Import Tasks")
             }
             ToolbarItem(placement: .status) {
-                OfflinePill(isOnline: store.reachability.isOnline, pendingCount: store.outbox.ops.count, isReconnecting: store.transientRefreshFailure, isUpdating: store.isShowingStaleData, onTapPending: { showPendingChanges = true })
+                OfflinePill(isOnline: store.canReachServer, pendingCount: store.pendingChangeCount, isReconnecting: store.transientRefreshFailure, isUpdating: store.isShowingStaleData, onTapPending: { showPendingChanges = true })
             }
         }
         #endif
@@ -630,6 +635,12 @@ struct AppRoot: View {
                 ProjectView(project: project, store: store)
             } else {
                 ContentUnavailableView("Project not found", systemImage: "questionmark.circle")
+            }
+        case .savedFilter(let id):
+            if let filter = store.savedFilters.first(where: { $0.id == id }) {
+                SavedFilterView(filter: filter, store: store)
+            } else {
+                ContentUnavailableView("Filter not found", systemImage: "questionmark.circle")
             }
         case nil:
             ContentUnavailableView("Select a list", systemImage: "sidebar.left")
@@ -683,7 +694,7 @@ struct AppRoot: View {
         if row.hasChildren && !row.expanded {
             return store.rolledUpTaskCount(for: row.project)
         }
-        return store.tasks(for: row.project).count
+        return store.activeCount(store.tasks(for: row.project))
     }
 
     #if os(iOS)
@@ -709,6 +720,14 @@ struct AppRoot: View {
         }
         if let last = navPath.last, case .project(let id) = last,
            !projects.contains(where: { $0.id == id }) {
+            navPath = Array(navPath.dropLast())
+        }
+        // `savedFilters` is set in the same pass as `projects`.
+        if case .savedFilter(let id) = selection, !store.savedFilters.contains(where: { $0.id == id }) {
+            selection = .inbox
+        }
+        if let last = navPath.last, case .savedFilter(let id) = last,
+           !store.savedFilters.contains(where: { $0.id == id }) {
             navPath = Array(navPath.dropLast())
         }
     }

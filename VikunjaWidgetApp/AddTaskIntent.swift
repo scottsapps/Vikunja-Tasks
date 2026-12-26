@@ -96,7 +96,7 @@ struct AddTaskIntent: AppIntent {
         for name in tagTitles {
             if let existing = store.labels.first(where: { $0.title.caseInsensitiveCompare(name) == .orderedSame }) {
                 labels.append(existing)
-            } else if store.reachability.isOnline,
+            } else if store.canReachServer,
                       let created = try? await VikunjaAPI.createLabel(title: name) {
                 labels.append(created)
                 store.labels.append(created)
@@ -178,7 +178,7 @@ struct AddTaskIntent: AppIntent {
     /// single long sleep doesn't advance while the device sleeps).
     @MainActor
     private static func waitUntilSent(_ opId: UUID, store: TaskStore) async -> Bool {
-        guard store.reachability.isOnline else { return false }
+        guard store.canReachServer else { return false }
         let deadline = Date().addingTimeInterval(8)
         while Date() < deadline {
             if !store.outbox.ops.contains(where: { $0.id == opId }) { return true }

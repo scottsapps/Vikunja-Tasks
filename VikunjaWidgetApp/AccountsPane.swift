@@ -88,9 +88,15 @@ struct AccountsPane: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(account.name)
-                Text(account.host)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Group {
+                    if account.isDemo {
+                        Text("Sample data on this device. Delete it when you're done.")
+                    } else {
+                        Text(account.host)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
             Spacer()
             if isActive {
@@ -98,23 +104,37 @@ struct AccountsPane: View {
                     .foregroundStyle(.tint)
             }
             #if os(iOS)
-            Button {
-                editingAccount = account
-            } label: {
-                Image(systemName: "info.circle")
+            if account.isDemo {
+                // Nothing to edit, so the button that matters takes its place.
+                Button {
+                    accountToDelete = account
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.red)
+                .accessibilityLabel("Delete \(account.name)")
+            } else {
+                Button {
+                    editingAccount = account
+                } label: {
+                    Image(systemName: "info.circle")
+                }
+                .buttonStyle(.borderless)
             }
-            .buttonStyle(.borderless)
             #else
             // macOS has no swipe actions, and a context menu is undiscoverable
             // — these need to be visible controls or the Mac app has no way to
             // fix a bad token or remove an account.
-            Button {
-                editingAccount = account
-            } label: {
-                Image(systemName: "pencil")
+            if !account.isDemo {
+                Button {
+                    editingAccount = account
+                } label: {
+                    Image(systemName: "pencil")
+                }
+                .buttonStyle(.borderless)
+                .help("Edit \(account.name)")
             }
-            .buttonStyle(.borderless)
-            .help("Edit \(account.name)")
 
             Button {
                 accountToDelete = account
@@ -145,7 +165,7 @@ struct AccountsPane: View {
         }
         #else
         .contextMenu {
-            Button("Edit") { editingAccount = account }
+            if !account.isDemo { Button("Edit") { editingAccount = account } }
             Button("Delete", role: .destructive) { accountToDelete = account }
         }
         #endif

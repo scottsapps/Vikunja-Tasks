@@ -47,7 +47,7 @@ final class WatchSessionProvider: NSObject, WCSessionDelegate {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
         let todayCount = tasks.filter {
-            guard let d = $0.effectiveDueDate else { return false }
+            guard !$0.isDeferred(), let d = $0.effectiveDueDate else { return false }
             return cal.startOfDay(for: d) <= today
         }.count
         if todayCount != lastPushedTodayCount, session.isComplicationEnabled {
@@ -64,6 +64,9 @@ final class WatchSessionProvider: NSObject, WCSessionDelegate {
         guard let taskId = userInfo["completed_task_id"] as? Int else { return }
         DiagnosticLog.info("watch reported completion: task \(taskId)")
         Task {
+            // Demo data isn't shared through a server, so the Watch's own copy
+            // is all it changed. Repeat the change on this one.
+            if VikunjaConfig.isDemo { try? await VikunjaAPI.completeTask(id: taskId) }
             await ReminderStore.cancel(taskId: taskId, reason: "completed on watch")
             ChangeBeacon.publish(reason: "watch completion")
             _ = try? await BackgroundRefresh.performSync(reason: "watch")

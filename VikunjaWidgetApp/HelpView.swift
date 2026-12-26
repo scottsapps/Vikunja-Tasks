@@ -39,6 +39,12 @@ struct HelpSheet: View {
                     }
                 }
         }
+        #if os(macOS)
+        // A web view has no intrinsic size, so an unsized Mac sheet collapses
+        // to just the Done button and Help looks blank (GitHub issue #9). The
+        // Settings tab embeds `HelpView` in a sized window and never showed it.
+        .frame(minWidth: 560, idealWidth: 680, minHeight: 520, idealHeight: 640)
+        #endif
     }
 }
 

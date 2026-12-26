@@ -16,6 +16,11 @@ struct VikunjaTask: Codable {
     var repeatAfter: Int?
     var repeatMode: Int?
     var relatedTasks: [String: [VikunjaTask]]?
+    /// Vikunja's start date: "nothing to do here before this day". Optional and
+    /// defaulted so caches and call sites that predate it keep working. Also
+    /// what keeps a v1 write from wiping one — v1 re-posts this whole struct,
+    /// and any field it doesn't carry is zeroed on the server.
+    var startDate: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case id, title, done, labels, description, priority, reminders
@@ -25,6 +30,27 @@ struct VikunjaTask: Codable {
         case repeatAfter = "repeat_after"
         case repeatMode = "repeat_mode"
         case relatedTasks = "related_tasks"
+        case startDate = "start_date"
+    }
+
+    var effectiveStartDate: Date? {
+        guard let str = startDate, !str.hasPrefix("0001") else { return nil }
+        return ISO8601DateFormatter().date(from: str)
+    }
+
+    /// Not actionable yet: its start *day* is still ahead. Lists put these in a
+    /// "Starts Later" section and the widgets leave them out.
+    ///
+    /// By day, not by the minute, so a task appears the morning of the day it
+    /// starts. A task that is due today or overdue is never deferred, whatever
+    /// its start date says: due dates are deadlines, and a deadline must not be
+    /// able to hide.
+    func isDeferred(now: Date = Date(), calendar: Calendar = .current) -> Bool {
+        guard let start = effectiveStartDate else { return false }
+        let today = calendar.startOfDay(for: now)
+        guard calendar.startOfDay(for: start) > today else { return false }
+        if let due = effectiveDueDate, calendar.startOfDay(for: due) <= today { return false }
+        return true
     }
 
     var effectiveDueDate: Date? {
@@ -113,6 +139,13 @@ struct VikunjaProject: Codable, Identifiable, Equatable {
     /// older servers wrongly let through.
     var isReadOnly: Bool { maxPermission == 0 }
 
+    /// Vikunja lists a user's saved filters alongside their projects, under
+    /// ids of -2 and below (-1 is the Favorites pseudo-project). They hold no
+    /// tasks of their own and nothing can be created in one, so
+    /// `VikunjaAPI.fetchProjectList()` splits them off at the API boundary and
+    /// everything that takes a project list only ever sees real projects.
+    var isSavedFilter: Bool { id < -1 }
+
     /// Vikunja archives a project to mean "done with this, get it out of the
     /// way": it stays readable but goes read-only. Veyrn has no archive UI, so
     /// archived projects are filtered out at the API boundary — see
@@ -186,4 +219,9 @@ struct TaskUpdate: Codable {
     var repeatAfter: Int?       // nil = no change
     var clearRepeat: Bool = false
     var repeatMode: Int?
+    // Optional, unlike the `clear…` flags above: an edit queued offline by an
+    // older build was saved without these keys, and a missing non-optional
+    // would throw and take the whole outbox down with it.
+    var startDate: Date? = nil          // nil = no change; use clearStartDate to remove
+    var clearStartDate: Bool? = nil
 }

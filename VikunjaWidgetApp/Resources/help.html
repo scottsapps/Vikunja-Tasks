@@ -390,6 +390,7 @@
       <section id="getting-started" class="help-section">
         <h2>Getting Started</h2>
         <p>Veyrn is a native app for <strong>Vikunja</strong>, the open-source, self-hosted task manager. To use Veyrn you need a Vikunja server: either one you host yourself, or an account on <a href="https://vikunja.cloud" target="_blank" rel="noopener noreferrer">Vikunja Cloud</a>.</p>
+        <p>Just looking? Choose <strong>Try the Demo</strong> on the welcome screen to explore Veyrn with sample tasks. They stay on your device, and you can remove the demo at any time in <strong>Settings → Accounts</strong>.</p>
         <p>To connect to your Vikunja server:</p>
         <ol class="help-steps">
           <li>In Vikunja's web interface, go to <strong>Settings → API Tokens</strong> and create a new token (Veyrn needs at least read and write access to tasks, projects, and labels, but full access is recommended).</li>
@@ -436,6 +437,9 @@
         <p>For example, typing <code>Renew passport +Errands *urgent !4 in 3 weeks</code> creates a task titled "Renew passport" in the Errands project, tagged <em>urgent</em>, priority 4, due in three weeks — none of that text stays in the title. Add <code>@9am</code> and you'll also get a reminder at 9 AM that day.</p>
         <p>Tap the chevron to expand Quick Add into full chips-and-cards mode, where you can also add a reminder, a repeat rule, or subtasks before saving (subtasks require being online, since each one needs to be created on the server).</p>
 
+        <h3>Sharing from other apps</h3>
+        <p>To turn a web page or some text into a task, use the <strong>Share</strong> button in Safari or another app and choose <strong>Veyrn</strong>. The page's title becomes the task and its link goes in the notes; you can change either, and pick a project and due date, before you save. If you're offline, the task is kept and sent the next time you open Veyrn.</p>
+
         <h3>Bulk Import</h3>
         <p>To add a batch of tasks at once — from Settings, or the toolbar's import option — prepare a plain text file shaped like this:</p>
         <pre class="help-code"><code>Project Name
@@ -457,9 +461,13 @@ label one, label two
         <ul class="help-list">
           <li><strong>Inbox</strong> — tasks with no project, the default landing spot.</li>
           <li><strong>Scheduled</strong> — every task with a due date, grouped by day (overdue tasks fold into "Today"). If you've turned on the calendar feature, your calendar events for the day appear here too, above your tasks.</li>
-          <li><strong>Logbook</strong> — your completed tasks, searchable.</li>
+          <li><strong>Logbook</strong> — your completed tasks, searchable. On Vikunja 2.8 or later, the trash button here opens <strong>Recently Deleted</strong>, where you can restore tasks and projects until your server removes them for good.</li>
           <li><strong>Projects</strong> — your own projects, which can be nested inside one another. Tap the disclosure chevron next to a project to expand or collapse its children; a collapsed project's badge rolls up the task count from everything inside it.</li>
         </ul>
+        <p><strong>Filters</strong> — filters you've saved in Vikunja's web interface appear in the sidebar below your projects. Veyrn shows their tasks; to create or change a filter, use the web interface.</p>
+        <p><strong>Starts Later</strong> — a task with a start date in the future is tucked into a folded "Starts Later" section at the bottom of its list, and left out of widgets and counts, until that day arrives.</p>
+        <p><strong>Several tasks at once</strong> — choose <strong>Select Tasks</strong> from the toolbar, pick the tasks, then reschedule, move, label, complete, or delete them together.</p>
+        <p><strong>Undo</strong> — after you delete a task, an Undo button appears for a few seconds.</p>
         <p>Labels and priority are visible at a glance on every task row, along with a subtask progress badge (e.g. "2/5") and a bell icon when a reminder is set.</p>
         <p>You can choose how tasks are sorted (alphabetical, priority, or by project) and how projects themselves are ordered, in Settings.</p>
         <p><strong>Tabs (Mac)</strong> — Veyrn supports macOS window tabs, like Finder. Press <strong>⌘T</strong> (<strong>File → New Tab</strong>) to open a new tab, or choose <strong>Window → Merge All Windows</strong> (or <strong>View → Show Tab Bar</strong>) to gather your windows into tabs, so each tab can show a different list, such as Scheduled in one and a project in another. When you quit and reopen Veyrn, your tabs come back, each showing the list it had before.</p>
@@ -470,9 +478,10 @@ label one, label two
         <h2>The Task Editor</h2>
         <p>Tap any task to open its editor. From there you can change:</p>
         <ul class="help-list">
-          <li><strong>Notes</strong> — a rich-text field (bold, italic, underline, strikethrough, headings, lists, links, code) — tap the "Aa" button to reveal formatting controls.</li>
+          <li><strong>Notes</strong> — a rich-text field (bold, italic, underline, strikethrough, headings, lists, links, code) — tap the "Aa" button to reveal formatting controls. If a note has something Veyrn can't edit, such as a table or an image, Veyrn warns you before you change it.</li>
           <li><strong>Subtasks</strong> — break a task into steps; tapping a subtask row opens its own editor. Progress shows on the parent task's row.</li>
           <li><strong>Due date, reminder, and repeat</strong> — set independently; the reminder and due-date pickers are separate so you can be reminded ahead of, not just at, the due date.</li>
+          <li><strong>Start date</strong> — when you want to begin; the task stays out of the way until then.</li>
           <li><strong>Priority and labels</strong> — as chips you can add or remove.</li>
           <li><strong>Project</strong> — move the task to a different project.</li>
         </ul>
@@ -515,7 +524,7 @@ label one, label two
       <!-- Working Offline -->
       <section id="working-offline" class="help-section">
         <h2>Working Offline</h2>
-        <p>Veyrn keeps working when you lose your connection. Changes you make offline — completing a task, editing a note, creating a new one — are queued and sent automatically once you're back online.</p>
+        <p>Veyrn keeps working when you lose your connection. Changes you make offline — completing a task, editing a note, creating or deleting one — are queued and sent automatically once you're back online.</p>
         <p>A pill near the top of the app shows your status: <strong>Offline</strong>, <strong>Reconnecting…</strong>, or <strong>N pending</strong> when changes are queued. Tap the pending pill to see exactly what's waiting to sync, and to discard any change you no longer want sent (for example, if you changed your mind about a task you created offline).</p>
       </section>
 

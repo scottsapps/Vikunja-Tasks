@@ -8,6 +8,8 @@ import WidgetKit
 
 private struct TaskListRefreshToolbar: ViewModifier {
     var store: TaskStore
+    /// Adds "Select Tasks" when the list supports picking several.
+    var selection: TaskSelection?
     /// Extra work for both refresh buttons — Scheduled reloads its calendar events.
     var onRefresh: (@MainActor () async -> Void)?
 
@@ -19,13 +21,17 @@ private struct TaskListRefreshToolbar: ViewModifier {
             #if os(iOS)
             ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    selectButton
                     refreshButton
                     widgetRefreshButton
                 } label: {
-                    Label("Refresh Options", systemImage: "ellipsis.circle")
+                    Label("More", systemImage: "ellipsis.circle")
                 }
             }
             #else
+            ToolbarItem(placement: .primaryAction) {
+                selectButton
+            }
             ToolbarItem(placement: .primaryAction) {
                 refreshButton
             }
@@ -33,6 +39,18 @@ private struct TaskListRefreshToolbar: ViewModifier {
                 widgetRefreshButton
             }
             #endif
+        }
+    }
+
+    @ViewBuilder
+    private var selectButton: some View {
+        if let selection {
+            Button {
+                if selection.isActive { selection.end() } else { selection.begin() }
+            } label: {
+                Label("Select Tasks", systemImage: "checklist")
+            }
+            .help("Select Tasks")
         }
     }
 
@@ -100,8 +118,9 @@ private struct QuickAddToolbarItem: ViewModifier {
 extension View {
     /// Refresh + Refresh Widget, in the placement that suits the platform.
     func taskListRefreshToolbar(store: TaskStore,
+                                selection: TaskSelection? = nil,
                                 onRefresh: (@MainActor () async -> Void)? = nil) -> some View {
-        modifier(TaskListRefreshToolbar(store: store, onRefresh: onRefresh))
+        modifier(TaskListRefreshToolbar(store: store, selection: selection, onRefresh: onRefresh))
     }
 
     /// The iOS-only New Task button (Mac has one in the window toolbar already).

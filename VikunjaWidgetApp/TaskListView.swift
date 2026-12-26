@@ -25,6 +25,18 @@ struct TaskListView: View {
     /// without any of them knowing it exists.
     var events: [Date: [DayItem]] = [:]
 
+    /// Move tasks whose start date is still ahead into a "Starts Later" section
+    /// at the end. Off for search results and saved filters, which must show
+    /// everything they matched.
+    var separatesDeferred = true
+
+    /// Multi-select, for the screens that offer it.
+    var selection: TaskSelection? = nil
+
+    /// Folded away until asked for: the point of a start date is not to see
+    /// the task yet. The header keeps the count in view, so nothing is lost.
+    @AppStorage("veyrn_show_starts_later") private var showDeferred = false
+
     // Ordering preference — @AppStorage rather than a plain read so the list
     // redraws the moment it changes in Settings.
     @AppStorage(TaskSortPreferences.fieldKey) private var sortField: TaskSortField = .alphabetical
@@ -54,9 +66,12 @@ struct TaskListView: View {
                 }
             }
 
-            // Undo toast — shows when a task was just completed
-            if !store.pendingUndo.isEmpty {
-                undoBar
+            // Undo toast — shows when a task was just completed or deleted
+            if !store.pendingUndo.isEmpty || !store.pendingDelete.isEmpty {
+                VStack(spacing: 8) {
+                    if !store.pendingDelete.isEmpty { deleteUndoBar }
+                    if !store.pendingUndo.isEmpty { completeUndoBar }
+                }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .padding(.bottom, 12)
                     .padding(.horizontal, 16)
@@ -64,6 +79,20 @@ struct TaskListView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: store.pendingUndo.isEmpty)
+        .animation(.easeInOut(duration: 0.25), value: store.pendingDelete.isEmpty)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let selection, selection.isActive {
+                // Only rows on screen: Select All must not reach into a folded
+                // "Starts Later" and delete tasks nobody can see.
+                let visible = activeTasks + (showDeferred ? deferredTasks : [])
+                let selectable = visible.filter { !store.isReadOnly($0) }
+                TaskSelectionBar(
+                    selection: selection,
+                    tasks: selectable.filter { selection.ids.contains($0.id) },
+                    selectableIds: Set(selectable.map(\.id))
+                )
+            }
+        }
         .sheet(isPresented: Binding(
             get: { editingTask != nil },
             set: { if !$0 { editingTask = nil } }
@@ -91,32 +120,50 @@ struct TaskListView: View {
                 }
             }
             Button("Cancel", role: .cancel) {}
+        } message: {
+            DeleteTaskMessage()
         }
     }
 
     // MARK: - Undo bar
 
-    private var undoBar: some View {
+    private var completeUndoBar: some View {
+        undoBar {
+            if store.pendingUndo.count == 1, let title = store.pendingUndo.values.first?.title {
+                Text("“\(title)” completed")
+            } else {
+                Text("^[\(store.pendingUndo.count) task](inflect: true) completed")
+            }
+        } undo: {
+            for id in store.pendingUndo.keys { store.undoComplete(taskId: id) }
+        }
+    }
+
+    private var deleteUndoBar: some View {
+        undoBar {
+            if store.pendingDelete.count == 1, let title = store.pendingDelete.values.first?.title {
+                Text("“\(title)” deleted")
+            } else {
+                Text("^[\(store.pendingDelete.count) task](inflect: true) deleted")
+            }
+        } undo: {
+            store.undoDeletes()
+        }
+    }
+
+    private func undoBar<Label: View>(
+        @ViewBuilder label: () -> Label, undo: @escaping () -> Void
+    ) -> some View {
         HStack(spacing: 12) {
-            let names = store.pendingUndo.values.map(\.title)
-            let label = names.count == 1
-                ? "\"\(names[0])\" completed"
-                : "\(names.count) tasks completed"
-            Text(label)
+            label()
                 .font(.system(size: 13))
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer()
-            Button("Undo") {
-                withAnimation {
-                    for id in store.pendingUndo.keys {
-                        store.undoComplete(taskId: id)
-                    }
-                }
-            }
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(.orange)
-            .buttonStyle(.plain)
+            Button("Undo") { withAnimation { undo() } }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.orange)
+                .buttonStyle(.plain)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -134,10 +181,55 @@ struct TaskListView: View {
         }
     }
 
+    private var activeTasks: [VikunjaTask] {
+        separatesDeferred ? filteredTasks.filter { !$0.isDeferred() } : filteredTasks
+    }
+
+    /// Soonest to start first.
+    private var deferredTasks: [VikunjaTask] {
+        guard separatesDeferred else { return [] }
+        return filteredTasks.filter { $0.isDeferred() }
+            .sorted { ($0.effectiveStartDate ?? .distantFuture) < ($1.effectiveStartDate ?? .distantFuture) }
+    }
+
+    @ViewBuilder
+    private var deferredSection: some View {
+        let deferred = deferredTasks
+        if !deferred.isEmpty {
+            Section {
+                if showDeferred {
+                    ForEach(deferred, id: \.id) { task in
+                        taskRowOrEditor(task)
+                            .listRowInsets(EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8))
+                            .listRowSeparator(.hidden)
+                    }
+                }
+            } header: {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { showDeferred.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("Starts Later").textCase(.uppercase)
+                        Text("\(deferred.count)").monospacedDigit()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .bold))
+                            .rotationEffect(.degrees(showDeferred ? 90 : 0))
+                        Spacer(minLength: 0)
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
     // MARK: - By-date grouped content
 
     private var byDateContent: some View {
-        let groups = dateGroups(filteredTasks)
+        let groups = dateGroups(activeTasks)
         return List {
             ForEach(groups, id: \.label) { group in
                 Section {
@@ -155,6 +247,7 @@ struct TaskListView: View {
                     sectionHeader(group.label)
                 }
             }
+            deferredSection
         }
         .listStyle(.plain)
         // `List` pads every row out to a minimum height (44pt on iOS) for touch
@@ -170,11 +263,12 @@ struct TaskListView: View {
 
     private var flatContent: some View {
         List {
-            ForEach(sortOrder.sorted(filteredTasks, projectNames: store.projectMap), id: \.id) { task in
+            ForEach(sortOrder.sorted(activeTasks, projectNames: store.projectMap), id: \.id) { task in
                 taskRowOrEditor(task)
                     .listRowInsets(EdgeInsets(top: 2, leading: 8, bottom: 2, trailing: 8))
                     .listRowSeparator(.hidden)
             }
+            deferredSection
         }
         .listStyle(.plain)
     }
@@ -203,13 +297,20 @@ struct TaskListView: View {
         TaskRow(
             task: task,
             projectName: store.projectMap[task.projectId] ?? "",
-            onTap: { editingTask = task },
+            onTap: {
+                if let selection, selection.isActive {
+                    if !store.isReadOnly(task) { selection.toggle(task.id) }
+                } else {
+                    editingTask = task
+                }
+            },
             onComplete: { Task { await store.complete(task: task) } },
             suppressUpcomingDueDate: suppressUpcomingDueDate,
-            isReadOnly: store.isReadOnly(task)
+            isReadOnly: store.isReadOnly(task),
+            isSelected: selection.flatMap { $0.isActive ? $0.ids.contains(task.id) : nil }
         )
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if !store.isReadOnly(task) {
+            if !store.isReadOnly(task), selection?.isActive != true {
                 Button(role: .destructive) {
                     taskToDelete = task
                 } label: {

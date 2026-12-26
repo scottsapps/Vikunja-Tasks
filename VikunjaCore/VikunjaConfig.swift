@@ -4,6 +4,9 @@ struct VeyrnAccount: Codable, Identifiable, Hashable {
     let id: UUID
     var name: String
     var host: String
+
+    /// Demo mode's account, whose "server" is `DemoServer`.
+    var isDemo: Bool { host == DemoServer.host }
 }
 
 /// On-disk shape for accounts created before Phase 2 (tokens embedded in the
@@ -119,6 +122,9 @@ enum VikunjaConfig {
         return readCachedToken(for: id)
     }
 
+    /// The active account is the on-device demo (`DemoServer`).
+    static var isDemo: Bool { host == DemoServer.host }
+
     static var isConfigured: Bool {
         !host.isEmpty && !apiToken.isEmpty
     }
@@ -178,6 +184,7 @@ enum VikunjaConfig {
     /// orchestration the caller (TaskStore) is responsible for.
     static func deleteAccount(id: UUID) {
         var accts = loadAccounts()
+        if accts.first(where: { $0.id == id })?.isDemo == true { DemoServer.reset() }
         accts.removeAll { $0.id == id }
         let wasActive = activeAccountId == id
         persist(accts)
@@ -254,6 +261,7 @@ enum VikunjaConfig {
         defaults?.removeObject(forKey: DiagnosticLog.serverSupportsV2DefaultsKey)
         defaults?.removeObject(forKey: DiagnosticLog.serverSupportsBulkCreateDefaultsKey)
         defaults?.removeObject(forKey: DiagnosticLog.serverSupportsDefaultDueTimeDefaultsKey)
+        defaults?.removeObject(forKey: DiagnosticLog.serverSupportsTrashDefaultsKey)
         defaults?.removeObject(forKey: DiagnosticLog.serverMaxItemsPerPageDefaultsKey)
         // The default due time is a *per-user* setting, so unlike the capability
         // flags above it would be actively wrong to carry across a switch —

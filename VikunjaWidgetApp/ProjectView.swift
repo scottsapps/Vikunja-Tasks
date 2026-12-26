@@ -5,6 +5,7 @@ struct ProjectView: View {
     var store: TaskStore
 
     @State private var activeTagFilter: Set<String> = []
+    @State private var selection = TaskSelection()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,7 +20,8 @@ struct ProjectView: View {
             TaskListView(
                 tasks: projectTasks,
                 mode: .byDate,
-                activeTagFilter: activeTagFilter
+                activeTagFilter: activeTagFilter,
+                selection: selection
             )
         }
         .navigationTitle(project.title)
@@ -37,13 +39,14 @@ struct ProjectView: View {
         }
         #endif
         .quickAddToolbarItem(store: store, defaultProject: project)
-        .taskListRefreshToolbar(store: store)
+        .taskListRefreshToolbar(store: store, selection: selection)
         .refreshable {
             await store.refresh()
         }
         // Reset tag filter when project changes
         .onChange(of: project.id) {
             activeTagFilter = []
+            selection.end()
         }
     }
 

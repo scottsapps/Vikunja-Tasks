@@ -54,7 +54,7 @@ final class WatchStore {
         let today = cal.startOfDay(for: now)
         guard let end = cal.date(byAdding: .day, value: 7, to: today) else { return [] }
         let dated = tasks.compactMap { task -> (Date, VikunjaTask)? in
-            guard !task.isSubtask, let due = task.effectiveDueDate else { return nil }
+            guard !task.isSubtask, !task.isDeferred(now: now), let due = task.effectiveDueDate else { return nil }
             let day = cal.startOfDay(for: due)
             let bucket = day < today ? today : day
             guard bucket < end else { return nil }
@@ -74,7 +74,7 @@ final class WatchStore {
 
     func inboxTasks() -> [VikunjaTask] {
         guard let inbox = inboxProject else { return [] }
-        return tasks.filter { $0.projectId == inbox.id && !$0.isSubtask }
+        return tasks.filter { $0.projectId == inbox.id && !$0.isSubtask && !$0.isDeferred() }
     }
 
     // MARK: - Mutations (optimistic)

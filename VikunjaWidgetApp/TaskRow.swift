@@ -9,6 +9,9 @@ struct TaskRow: View {
     /// The task's project is shared read-only: the checkbox is shown dimmed
     /// and can't be ticked. Tapping the row still opens the (read-only) editor.
     var isReadOnly: Bool = false
+    /// Multi-select: whether this row is picked. Nil when not selecting. While
+    /// selecting, the checkbox picks the row instead of completing the task.
+    var isSelected: Bool? = nil
 
     @Environment(\.fontSizeOffset) private var fs
     @State private var isCompleting = false
@@ -16,7 +19,11 @@ struct TaskRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            checkboxButton
+            if let isSelected {
+                selectionButton(isSelected)
+            } else {
+                checkboxButton
+            }
             taskDetails
             Spacer(minLength: 0)
         }
@@ -60,6 +67,21 @@ struct TaskRow: View {
         .disabled(isReadOnly)
         .opacity(isReadOnly ? 0.4 : 1)
         .help(isReadOnly ? Text("Read-only project") : Text(verbatim: ""))
+    }
+
+    private func selectionButton(_ selected: Bool) -> some View {
+        Button { onTap?() } label: {
+            Image(systemName: selected ? "checkmark.circle.fill" : "circle.dashed")
+                .font(.system(size: 17))
+                .foregroundStyle(selected ? Color.accentColor : .secondary)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isReadOnly)
+        .opacity(isReadOnly ? 0.4 : 1)
+        .accessibilityLabel(Text(verbatim: task.title))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: - Task details
@@ -127,6 +149,12 @@ struct TaskRow: View {
                         .background(PriorityStyle.color(pri).opacity(0.12))
                         .foregroundStyle(PriorityStyle.color(pri))
                         .clipShape(Capsule())
+                }
+
+                if task.isDeferred(), let start = task.effectiveStartDate {
+                    Text(StartDatePicker.chipLabel(start))
+                        .font(.system(size: CGFloat(10 + max(fs, 0))))
+                        .foregroundStyle(.secondary)
                 }
 
                 if let due = task.effectiveDueDate {

@@ -62,7 +62,7 @@ struct WatchWidgetProvider: TimelineProvider {
 
     private func upcoming(from tasks: [VikunjaTask]) -> [VikunjaTask] {
         tasks
-            .filter { $0.effectiveDueDate != nil }
+            .filter { $0.effectiveDueDate != nil && !$0.isDeferred() }
             .sorted { ($0.effectiveDueDate ?? .distantFuture) < ($1.effectiveDueDate ?? .distantFuture) }
     }
 }

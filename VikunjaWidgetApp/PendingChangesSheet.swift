@@ -184,11 +184,11 @@ struct PendingChangesSheet: View {
     private var discardAllMessage: some View {
         let summary = store.pendingDiscardSummary
         if summary.creates > 0 && summary.others > 0 {
-            Text("This will delete ^[\(summary.creates) new task](inflect: true) and undo ^[\(summary.others) change](inflect: true). This cannot be undone.")
+            Text(inflected: AttributedString(localized: "This will delete ^[\(summary.creates) new task](inflect: true) and undo ^[\(summary.others) change](inflect: true). This cannot be undone."))
         } else if summary.creates > 0 {
-            Text("This will delete ^[\(summary.creates) new task](inflect: true). This cannot be undone.")
+            Text(inflected: AttributedString(localized: "This will delete ^[\(summary.creates) new task](inflect: true). This cannot be undone."))
         } else {
-            Text("This will undo ^[\(summary.others) change](inflect: true). This cannot be undone.")
+            Text(inflected: AttributedString(localized: "This will undo ^[\(summary.others) change](inflect: true). This cannot be undone."))
         }
     }
 }

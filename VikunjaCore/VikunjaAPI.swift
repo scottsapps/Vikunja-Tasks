@@ -87,9 +87,28 @@ enum VikunjaAPI {
     /// the app knows a project is read-only before a write bounces off it.
     /// Both flavors accept it; a server that doesn't just leaves the field out.
     static func fetchAllProjects() async throws -> [VikunjaProject] {
+        try await fetchProjectList().projects
+    }
+
+    /// The user's projects, plus their saved filters as a separate list. Every
+    /// caller but the app itself wants only the former (`fetchAllProjects`).
+    static func fetchProjectList() async throws -> (projects: [VikunjaProject], savedFilters: [VikunjaProject]) {
+        let all = try await fetchRawProjects()
+        // The server appends every saved filter to *each page* of the project
+        // list, so past one page the same filter arrives more than once — and
+        // `projectMap`'s `uniqueKeysWithValues` traps on a duplicate id.
+        var seen: Set<Int> = []
+        let unique = all.filter { seen.insert($0.id).inserted }
+        return (
+            projects: droppingArchived(unique.filter { $0.id > 0 }),
+            savedFilters: unique.filter { $0.isSavedFilter && !$0.isArchivedProject }
+        )
+    }
+
+    private static func fetchRawProjects() async throws -> [VikunjaProject] {
         if supportsAPIv2 {
             do {
-                return droppingArchived(try await getV2Paged("/projects?expand=permissions", perPage: 100))
+                return try await getV2Paged("/projects?expand=permissions", perPage: 100)
             } catch {
                 if v1FallbackIsPointless(error) { throw error }
                 DiagnosticLog.warn("v2 fetchAllProjects failed (\(VeyrnError.logDescription(for: error))) — falling back to v1")
@@ -101,10 +120,12 @@ enum VikunjaAPI {
         while true {
             let batch = try await get("/projects?expand=permissions&per_page=\(size)&page=\(page)", as: [VikunjaProject].self)
             all.append(contentsOf: batch)
-            if batch.count < size { break }
+            // Real projects only: the filters repeated on every page would
+            // otherwise keep a short last page looking full, forever.
+            if batch.filter({ $0.id > 0 }).count < size { break }
             page += 1
         }
-        return droppingArchived(all)
+        return all
     }
 
     /// Archived projects — and everything nested under one — never reach the
@@ -230,6 +251,83 @@ enum VikunjaAPI {
             DiagnosticLog.warn("project \(projectId) fetch failed (\(VeyrnError.logDescription(for: error))) — retrying once")
             return try await fetchTasks(projectId: projectId, done: done, page: page)
         }
+    }
+
+    // MARK: - Saved filters
+
+    /// Ids of the open tasks a saved filter matches. The server evaluates the
+    /// filter — Veyrn never parses Vikunja's filter language — and the caller
+    /// shows its own up-to-date copies of those tasks, so a change queued
+    /// offline is reflected here like in any other list.
+    ///
+    /// A current server ANDs `done = false` onto the filter; an older one
+    /// ignores it and returns completed matches too, which the caller drops.
+    static func fetchTaskIds(inSavedFilter id: Int) async throws -> [Int] {
+        if supportsAPIv2 {
+            do {
+                let tasks: [VikunjaTask] = try await getV2Paged(
+                    "/projects/\(id)/tasks?filter=done+%3D+false", perPage: 200)
+                return tasks.map(\.id)
+            } catch {
+                if v1FallbackIsPointless(error) { throw error }
+                DiagnosticLog.warn("v2 saved filter fetch failed (\(VeyrnError.logDescription(for: error))) — falling back to v1")
+            }
+        }
+        return try await fetchTasks(projectId: id, done: false).map(\.id)
+    }
+
+    // MARK: - Trash (Vikunja 2.8+, v2 only)
+
+    /// `≥ 2.8.0` — deleted tasks and projects are kept for 30 days and can be
+    /// restored. Before that a delete is final. Cached and cleared like the
+    /// other capability flags.
+    static var supportsTrash: Bool {
+        VikunjaConfig.isDemo || UserDefaults(suiteName: VikunjaConfig.appGroupSuite)?
+            .bool(forKey: DiagnosticLog.serverSupportsTrashDefaultsKey) ?? false
+    }
+
+    /// How long the server keeps something in the trash.
+    static let trashRetentionDays = 30
+
+    struct TrashedItem: Decodable, Identifiable {
+        let id: Int
+        let title: String
+        let deletedAt: String?
+        let projectId: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case id, title
+            case deletedAt = "deleted_at"
+            case projectId = "project_id"
+        }
+
+        var deletedDate: Date? {
+            deletedAt.flatMap { ISO8601DateFormatter().date(from: $0) }
+        }
+    }
+
+    /// Newest first, which is the server's order. One page is plenty: this is
+    /// for finding something just deleted by mistake.
+    static func fetchTrashedTasks() async throws -> [TrashedItem] {
+        guard supportsTrash else { throw V2NotAvailable() }
+        let page: V2Page<TrashedItem> = try await getV2("/tasks/deleted?per_page=50&page=1", as: V2Page<TrashedItem>.self)
+        return page.items ?? []
+    }
+
+    static func fetchTrashedProjects() async throws -> [TrashedItem] {
+        guard supportsTrash else { throw V2NotAvailable() }
+        let page: V2Page<TrashedItem> = try await getV2("/projects/deleted?per_page=50&page=1", as: V2Page<TrashedItem>.self)
+        return page.items ?? []
+    }
+
+    static func restoreTask(id: Int) async throws {
+        guard supportsTrash else { throw V2NotAvailable() }
+        try await postV2("/tasks/\(id)/restore", body: Data("{}".utf8))
+    }
+
+    static func restoreProject(id: Int) async throws {
+        guard supportsTrash else { throw V2NotAvailable() }
+        try await postV2("/projects/\(id)/restore", body: Data("{}".utf8))
     }
 
     // MARK: - Tasks (done / logbook)
@@ -358,11 +456,13 @@ enum VikunjaAPI {
         labelIds: [Int] = [],
         reminders: [Date] = [],
         repeatAfter: Int? = nil,
-        repeatMode: Int? = nil
+        repeatMode: Int? = nil,
+        startDate: Date? = nil
     ) async throws -> VikunjaTask {
         let body = taskCreateBody(
             title: title, description: description, dueDate: dueDate, priority: priority,
-            reminders: reminders, repeatAfter: repeatAfter, repeatMode: repeatMode
+            reminders: reminders, repeatAfter: repeatAfter, repeatMode: repeatMode,
+            startDate: startDate
         )
         let data = try JSONSerialization.data(withJSONObject: body)
         // Create stays under the project on v2 too — there is no flat
@@ -400,9 +500,13 @@ enum VikunjaAPI {
         priority: Int?,
         reminders: [Date],
         repeatAfter: Int?,
-        repeatMode: Int?
+        repeatMode: Int?,
+        startDate: Date?
     ) -> [String: Any] {
         var body: [String: Any] = ["title": title]
+        if let startDate {
+            body["start_date"] = ISO8601DateFormatter().string(from: startOfDay(startDate))
+        }
         if let description, !description.isEmpty { body["description"] = description }
         if let dueDate {
             body["due_date"] = ISO8601DateFormatter().string(from: applyDefaultTime(dueDate))
@@ -432,10 +536,12 @@ enum VikunjaAPI {
         let reminders: [Date]
         let repeatAfter: Int?
         let repeatMode: Int?
+        let startDate: Date?
 
         init(title: String, description: String? = nil, dueDate: Date? = nil,
              priority: Int? = nil, reminders: [Date] = [],
-             repeatAfter: Int? = nil, repeatMode: Int? = nil) {
+             repeatAfter: Int? = nil, repeatMode: Int? = nil, startDate: Date? = nil) {
+            self.startDate = startDate
             self.title = title
             self.description = description
             self.dueDate = dueDate
@@ -472,7 +578,8 @@ enum VikunjaAPI {
         let entries = slice.map {
             taskCreateBody(title: $0.title, description: $0.description, dueDate: $0.dueDate,
                            priority: $0.priority, reminders: $0.reminders,
-                           repeatAfter: $0.repeatAfter, repeatMode: $0.repeatMode)
+                           repeatAfter: $0.repeatAfter, repeatMode: $0.repeatMode,
+                           startDate: $0.startDate)
         }
         let data = try JSONSerialization.data(withJSONObject: ["tasks": entries])
         let response = try await postV2("/projects/\(projectId)/tasks/bulk",
@@ -604,6 +711,12 @@ enum VikunjaAPI {
         comps.second = 0
         comps.timeZone = local
         return cal.date(from: comps) ?? date
+    }
+
+    /// Where a bare start date lands: the first moment of that day, local time —
+    /// the task is meant to be there when the day begins.
+    static func startOfDay(_ date: Date) -> Date {
+        Calendar.current.startOfDay(for: date)
     }
 
     private static var cachedDefaultDueTime: (hour: Int, minute: Int)? {
@@ -758,6 +871,12 @@ enum VikunjaAPI {
             body["due_date"] = iso.string(from: due)
         }
 
+        if update.clearStartDate == true {
+            body["start_date"] = NSNull()
+        } else if let start = update.startDate {
+            body["start_date"] = iso.string(from: start)
+        }
+
         if update.clearPriority {
             // 0 is Vikunja's "unset" sentinel for priority — not null (V-priority note).
             body["priority"] = 0
@@ -823,6 +942,12 @@ enum VikunjaAPI {
             task.dueDate = "0001-01-01T00:00:00Z"
         } else if let due = update.dueDate {
             task.dueDate = iso.string(from: due)
+        }
+
+        if update.clearStartDate == true {
+            task.startDate = "0001-01-01T00:00:00Z"
+        } else if let start = update.startDate {
+            task.startDate = iso.string(from: start)
         }
 
         if update.clearPriority {
@@ -920,7 +1045,7 @@ enum VikunjaAPI {
     }
 
     private static var supportsAPIv2: Bool {
-        UserDefaults(suiteName: VikunjaConfig.appGroupSuite)?
+        VikunjaConfig.isDemo || UserDefaults(suiteName: VikunjaConfig.appGroupSuite)?
             .bool(forKey: DiagnosticLog.serverSupportsV2DefaultsKey) ?? false
     }
 
@@ -932,7 +1057,7 @@ enum VikunjaAPI {
     /// it calls the API. False until the launch's first `/info` probe lands,
     /// which just means an early drain takes the per-task path.
     static var supportsBulkTaskCreate: Bool {
-        UserDefaults(suiteName: VikunjaConfig.appGroupSuite)?
+        VikunjaConfig.isDemo || UserDefaults(suiteName: VikunjaConfig.appGroupSuite)?
             .bool(forKey: DiagnosticLog.serverSupportsBulkCreateDefaultsKey) ?? false
     }
 
@@ -1135,6 +1260,11 @@ enum VikunjaAPI {
     ) async throws -> (Data, HTTPURLResponse) {
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path ?? "?"
+
+        // Demo mode: answered on the device, never put on the network. Judged
+        // by the request's own address, not the active account, so a switch
+        // mid-flight can't send a request to the wrong one.
+        if DemoServer.handles(request) { return try DemoServer.respond(to: request) }
 
         // Three failures here are not really failures, and all three are
         // repaired by simply asking again — the first two on `session`

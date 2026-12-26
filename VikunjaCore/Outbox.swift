@@ -22,6 +22,13 @@ struct PendingOp: Codable, Identifiable {
         case complete
         case reopen
         case relation(parentRef: TaskRef, childRef: TaskRef, kind: String, add: Bool)
+        case delete
+    }
+
+    /// True for the queued create of the not-yet-uploaded task `uuid`.
+    func isCreate(of uuid: UUID) -> Bool {
+        if case .create = kind, case .client(let own) = ref { return own == uuid }
+        return false
     }
 }
 
@@ -35,6 +42,8 @@ struct CreatePayload: Codable {
     let reminders: [Date]
     let repeatAfter: Int?
     let repeatMode: Int?
+    /// Optional so a create queued by an older build still decodes.
+    var startDate: Date? = nil
 }
 
 // MARK: - Outbox

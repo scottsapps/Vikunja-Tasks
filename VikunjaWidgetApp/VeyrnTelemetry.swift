@@ -184,7 +184,7 @@ enum VeyrnTelemetry {
     static func sendDailySnapshotIfNeeded(
         accountCount: Int, projectCount: Int, openTaskCount: Int, outboxDepth: Int
     ) async {
-        guard VikunjaConfig.telemetryOptIn, didInitialize else { return }
+        guard VikunjaConfig.telemetryOptIn, didInitialize, !VikunjaConfig.isDemo else { return }
         if let last = UserDefaults.standard.object(forKey: snapshotDateKey) as? Date,
            Calendar.current.isDateInToday(last) { return }
         UserDefaults.standard.set(Date(), forKey: snapshotDateKey)
@@ -265,7 +265,8 @@ enum VeyrnTelemetry {
     /// TelemetryDeck *signal* stays behind the opt-in.
     static func probeServerInfoIfNeeded() async {
         guard !hasReportedServerThisLaunch else { return }
-        guard VikunjaConfig.isConfigured else { return }
+        // The demo has no server to ask, or to count.
+        guard VikunjaConfig.isConfigured, !VikunjaConfig.isDemo else { return }
         guard let info = try? await VikunjaAPI.fetchServerInfo() else { return }
 
         hasReportedServerThisLaunch = true
@@ -284,6 +285,7 @@ enum VeyrnTelemetry {
         diagDefaults?.set(supportsV2, forKey: DiagnosticLog.serverSupportsV2DefaultsKey)
         diagDefaults?.set(parsed.supportsBulkCreate, forKey: DiagnosticLog.serverSupportsBulkCreateDefaultsKey)
         diagDefaults?.set(parsed.supportsDefaultDueTime, forKey: DiagnosticLog.serverSupportsDefaultDueTimeDefaultsKey)
+        diagDefaults?.set(parsed.supportsTrash, forKey: DiagnosticLog.serverSupportsTrashDefaultsKey)
         if let maxItemsPerPage {
             diagDefaults?.set(maxItemsPerPage, forKey: DiagnosticLog.serverMaxItemsPerPageDefaultsKey)
         } else {
@@ -292,6 +294,7 @@ enum VeyrnTelemetry {
         DiagnosticLog.info("server: \(kind) · Vikunja \(parsed.full) · API v2 available: \(supportsV2 ? "yes" : "no")"
                            + " · bulk create: \(parsed.supportsBulkCreate ? "yes" : "no")"
                            + " · default due time setting: \(parsed.supportsDefaultDueTime ? "yes" : "no")"
+                           + " · trash: \(parsed.supportsTrash ? "yes" : "no")"
                            + " · max per page: \(maxItemsPerPage.map(String.init) ?? "unknown")"
                            + " · info via: \(info.servedByV2 ? "v2" : "v1")")
 
@@ -324,13 +327,13 @@ enum VeyrnTelemetry {
 
     /// Parses "v2.4.0" / "2.4.0" into bounded, server-independent values.
     /// Anything else (dev builds like "unstable", git hashes, junk) → "unparseable".
-    static func parseVersion(_ raw: String) -> (full: String, minor: String, supportsV2: Bool, supportsBulkCreate: Bool, supportsDefaultDueTime: Bool, atLeast27: Bool) {
+    static func parseVersion(_ raw: String) -> (full: String, minor: String, supportsV2: Bool, supportsBulkCreate: Bool, supportsDefaultDueTime: Bool, atLeast27: Bool, supportsTrash: Bool) {
         let stripped = raw.hasPrefix("v") ? String(raw.dropFirst()) : raw
         // Tolerate suffixes like "2.4.0-rc1" by taking the leading numeric core.
         let core = stripped.prefix { $0.isNumber || $0 == "." }
         let parts = core.split(separator: ".").compactMap { Int($0) }
         guard parts.count >= 3, parts.allSatisfy({ (0...999).contains($0) }) else {
-            return ("unparseable", "unparseable", false, false, false, false)
+            return ("unparseable", "unparseable", false, false, false, false, false)
         }
         let (major, minor, patch) = (parts[0], parts[1], parts[2])
         let supportsV2 = (major, minor) >= (2, 4)          // v2 API landed in Vikunja 2.4.0
@@ -340,6 +343,7 @@ enum VeyrnTelemetry {
         // 429s, v2 lists capped at service.maxitemsperpage. Nothing is gated
         // on it yet — it's here so telemetry shows how many servers are on it.
         let atLeast27 = (major, minor) >= (2, 7)
-        return ("\(major).\(minor).\(patch)", "\(major).\(minor)", supportsV2, supportsBulk, supportsDueTime, atLeast27)
+        let supportsTrash = (major, minor) >= (2, 8)       // deleted tasks/projects kept 30 days, restorable
+        return ("\(major).\(minor).\(patch)", "\(major).\(minor)", supportsV2, supportsBulk, supportsDueTime, atLeast27, supportsTrash)
     }
 }

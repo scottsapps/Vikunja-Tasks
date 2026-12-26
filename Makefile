@@ -46,8 +46,12 @@ gen:
 		> VikunjaWidgetWatch/VikunjaWidgetWatch.entitlements
 	@printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n\t<key>com.apple.security.application-groups</key>\n\t<array>\n\t\t<string>group.net.angstreich.VikunjaWidgetApp</string>\n\t</array>\n\t<key>keychain-access-groups</key>\n\t<array>\n\t\t<string>$$(AppIdentifierPrefix)net.angstreich.VikunjaWidgetApp</string>\n\t</array>\n</dict>\n</plist>\n' \
 		> VikunjaWidgetWatchExtension/VikunjaWidgetWatchExtension.entitlements
-	@plutil -lint VikunjaWidgetApp/VikunjaWidgetApp.entitlements VikunjaWidgetApp/VikunjaWidgetAppIOS.entitlements VikunjaWidgetExtension/VikunjaWidgetExtension.entitlements VikunjaWidgetExtension/VikunjaWidgetExtensionIOS.entitlements VikunjaWidgetWatch/VikunjaWidgetWatch.entitlements VikunjaWidgetWatchExtension/VikunjaWidgetWatchExtension.entitlements >/dev/null
-	@echo "✓ Entitlements restored (six files)"
+	@printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n\t<key>com.apple.security.app-sandbox</key>\n\t<true/>\n\t<key>com.apple.security.network.client</key>\n\t<true/>\n\t<key>com.apple.security.application-groups</key>\n\t<array>\n\t\t<string>group.net.angstreich.VikunjaWidgetApp</string>\n\t</array>\n\t<key>keychain-access-groups</key>\n\t<array>\n\t\t<string>$$(AppIdentifierPrefix)net.angstreich.VikunjaWidgetApp</string>\n\t</array>\n</dict>\n</plist>\n' \
+		> VeyrnShare/VeyrnShare.entitlements
+	@printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n\t<key>com.apple.security.application-groups</key>\n\t<array>\n\t\t<string>group.net.angstreich.VikunjaWidgetApp</string>\n\t</array>\n\t<key>keychain-access-groups</key>\n\t<array>\n\t\t<string>$$(AppIdentifierPrefix)net.angstreich.VikunjaWidgetApp</string>\n\t</array>\n</dict>\n</plist>\n' \
+		> VeyrnShare/VeyrnShareIOS.entitlements
+	@plutil -lint VikunjaWidgetApp/VikunjaWidgetApp.entitlements VikunjaWidgetApp/VikunjaWidgetAppIOS.entitlements VikunjaWidgetExtension/VikunjaWidgetExtension.entitlements VikunjaWidgetExtension/VikunjaWidgetExtensionIOS.entitlements VikunjaWidgetWatch/VikunjaWidgetWatch.entitlements VikunjaWidgetWatchExtension/VikunjaWidgetWatchExtension.entitlements VeyrnShare/VeyrnShare.entitlements VeyrnShare/VeyrnShareIOS.entitlements >/dev/null
+	@echo "✓ Entitlements restored (eight files)"
 
 # Refreshes VikunjaCore/Localizable.xcstrings from the strings actually used in
 # source. Xcode does this itself when you build in the IDE; `xcodebuild` does

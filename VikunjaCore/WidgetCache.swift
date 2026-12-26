@@ -28,7 +28,8 @@ enum WidgetCache {
               let projectData = defaults.data(forKey: projectsKey),
               let projects = try? JSONDecoder().decode([VikunjaProject].self, from: projectData)
         else { return nil }
-        return (tasks, projects)
+        // Caches written before 4.0 hold saved filters among the projects.
+        return (tasks, projects.filter { $0.id > 0 })
     }
 
     /// Wipes the cache on an account switch so a widget can't show the

@@ -42,6 +42,12 @@ final class TaskStore {
     var doneTasks: [VikunjaTask] = []
     var projects: [VikunjaProject] = []
     var labels: [VikunjaLabel] = []
+    /// The user's Vikunja saved filters, as the pseudo-projects the server
+    /// lists them as (`VikunjaProject.isSavedFilter`). Never mixed into
+    /// `projects`: nothing can be created in or moved to one.
+    private(set) var savedFilters: [VikunjaProject] = []
+    /// Which open tasks each saved filter matched when it was last fetched.
+    private var savedFilterTaskIds: [Int: [Int]] = [:]
     var isLoading = false
     var error: String?
 
@@ -86,6 +92,9 @@ final class TaskStore {
     private(set) var projectExpansion: ProjectExpansion
 
     let reachability = Reachability.shared
+
+    /// The demo's server is on this device, so having no network doesn't matter.
+    var canReachServer: Bool { reachability.isOnline || VikunjaConfig.isDemo }
 
     /// Last server-fetched undone tasks before merger is applied.
     private var lastServerUndone: [VikunjaTask] = []
@@ -185,6 +194,44 @@ final class TaskStore {
             ).characters)
         }
         advisory = Advisory(title: title, message: message)
+    }
+
+    /// How many of `tasks` are actionable now — what a badge should show. A task
+    /// whose start date is still ahead sits in its list's "Starts Later"
+    /// section and isn't counted.
+    func activeCount(_ tasks: [VikunjaTask]) -> Int {
+        tasks.filter { !$0.isDeferred() }.count
+    }
+
+    /// The open tasks a saved filter matches, or nil when it has never been
+    /// fetched. Resolved against `undoneTasks` rather than showing the server's
+    /// copies, so completions and edits still in the outbox show here too.
+    func tasks(inSavedFilter id: Int) -> [VikunjaTask]? {
+        guard let ids = savedFilterTaskIds[id] else { return nil }
+        let wanted = Set(ids)
+        return undoneTasks.filter { wanted.contains($0.id) }
+    }
+
+    /// Re-runs a saved filter on the server. Returns false when it failed; the
+    /// last known result stays in place.
+    @discardableResult
+    func loadSavedFilter(id: Int) async -> Bool {
+        guard VikunjaConfig.isConfigured else { return false }
+        let account = VikunjaConfig.activeAccountId
+        do {
+            let ids = try await VikunjaAPI.fetchTaskIds(inSavedFilter: id)
+            // The account may have been switched while this was in flight, and
+            // filter ids are only unique per server.
+            guard account == VikunjaConfig.activeAccountId else { return false }
+            savedFilterTaskIds[id] = ids
+            saveSavedFilterCache()
+            return true
+        } catch {
+            if !VeyrnError.isCancellation(error) {
+                DiagnosticLog.warn("saved filter fetch failed: \(VeyrnError.logDescription(for: error))")
+            }
+            return false
+        }
     }
 
     func tasks(for project: VikunjaProject) -> [VikunjaTask] {
@@ -330,7 +377,7 @@ final class TaskStore {
         var visited: Set<Int> = []
         func walk(_ project: VikunjaProject) {
             guard visited.insert(project.id).inserted else { return }
-            total += tasks(for: project).count
+            total += activeCount(tasks(for: project))
             for kid in children[project.id] ?? [] { walk(kid) }
         }
         walk(project)
@@ -356,7 +403,8 @@ final class TaskStore {
 
     // MARK: - Refresh
 
-    private var lastRefreshAt: Date?
+    /// Also what an open saved filter keys its reload on.
+    private(set) var lastRefreshAt: Date?
 
     /// True when a refresh is in flight and what's on screen predates it by enough
     /// to be worth flagging. Cache-first rendering is deliberate (stale beats
@@ -443,9 +491,10 @@ final class TaskStore {
         VikunjaAPI.beginRequestBatch()
         let refreshClock = DiagnosticLog.Stopwatch()
         do {
-            let fetchedProjects = try await VikunjaAPI.fetchAllProjects()
+            let (fetchedProjects, fetchedFilters) = try await VikunjaAPI.fetchProjectList()
             let fetchedTasks = try await VikunjaAPI.fetchAllUndoneTasks(projects: fetchedProjects)
             projects = fetchedProjects
+            savedFilters = fetchedFilters
             lastServerUndone = fetchedTasks
             if let fetchedLabels = try? await VikunjaAPI.fetchLabels() {
                 let serverIds = Set(fetchedLabels.map(\.id))
@@ -615,7 +664,7 @@ final class TaskStore {
 
         // `SignedIn` fires when credentials are *saved*, before anything checks
         // them. This first refresh is the first proof they work.
-        if reason == .newAccount {
+        if reason == .newAccount, !VikunjaConfig.isDemo {
             if let error = lastRefreshError {
                 if !VeyrnError.isCancellation(error) { VeyrnTelemetry.signInFailed(error) }
             } else if lastRefreshAt != nil {
@@ -656,6 +705,9 @@ final class TaskStore {
         doneTasks = []
         projects = []
         labels = []
+        savedFilters = []
+        savedFilterTaskIds = [:]
+        saveSavedFilterCache()
         lastServerUndone = []
         error = nil
         advisory = nil
@@ -667,6 +719,12 @@ final class TaskStore {
         for timer in undoTimers.values { timer.cancel() }
         undoTimers.removeAll()
         pendingUndo.removeAll()
+        // The deletes themselves stay queued in the outgoing account's outbox
+        // and are sent when it is next active; only the Undo offer ends.
+        deleteTimers.forEach { $0.cancel() }
+        deleteTimers.removeAll()
+        heldDeletes.removeAll()
+        pendingDelete.removeAll()
 
         // A logbook search belongs to the account that ran it: an in-flight
         // request could otherwise deliver the *old* server's completed tasks
@@ -771,6 +829,7 @@ final class TaskStore {
         reminders: [Date] = [],
         repeatAfter: Int? = nil,
         repeatMode: Int? = nil,
+        startDate: Date? = nil,
         source: String = "app"
     ) -> UUID? {
         guard !refuseIfReadOnly(projectId: projectId, action: "create") else { return nil }
@@ -783,7 +842,8 @@ final class TaskStore {
             labels: labels,
             reminders: reminders,
             repeatAfter: repeatAfter,
-            repeatMode: repeatMode
+            repeatMode: repeatMode,
+            startDate: startDate
         )
         let (opId, _) = enqueueCreate(payload: payload)
         rebuildMergedTasks()
@@ -822,6 +882,7 @@ final class TaskStore {
         reminders: [Date] = [],
         repeatAfter: Int? = nil,
         repeatMode: Int? = nil,
+        startDate: Date? = nil,
         subtaskTitles: [String],
         source: String = "app"
     ) -> UUID? {
@@ -835,7 +896,8 @@ final class TaskStore {
             labels: labels,
             reminders: reminders,
             repeatAfter: repeatAfter,
-            repeatMode: repeatMode
+            repeatMode: repeatMode,
+            startDate: startDate
         ))
         var childRefs: [TaskRef] = []
         for subTitle in subtaskTitles {
@@ -896,20 +958,139 @@ final class TaskStore {
         }
     }
 
-    // MARK: - Delete task
+    // MARK: - Share extension hand-off
+
+    /// Moves tasks shared while offline into the outbox. Called when the app
+    /// comes forward and on every poll.
+    func importSharedTasks() {
+        guard let accountId = VikunjaConfig.activeAccount?.id else { return }
+        for item in ShareInbox.items(for: accountId) {
+            DiagnosticLog.info("share: importing queued task")
+            createTask(projectId: item.projectId, title: item.title, description: item.description,
+                       dueDate: item.dueDate, priority: nil, labels: [], source: "share")
+            ShareInbox.remove(item)
+        }
+    }
+
+    // MARK: - Trash (Vikunja 2.8+)
+
+    /// Brings a task back from the server's trash. Online only, like the list
+    /// it is chosen from. Throws so the sheet can say what went wrong in place.
+    func restoreTask(id: Int) async throws {
+        try await VikunjaAPI.restoreTask(id: id)
+        DiagnosticLog.info("restore task \(id) → ok")
+        ReminderStore.clearTombstone(taskId: id)
+        ChangeBeacon.publish(reason: "restore")
+        await refresh(background: true, reason: "restore")
+    }
+
+    func restoreProject(id: Int) async throws {
+        try await VikunjaAPI.restoreProject(id: id)
+        DiagnosticLog.info("restore project \(id) → ok")
+        ChangeBeacon.publish(reason: "restore")
+        await refresh(background: true, reason: "restore")
+    }
+
+    // MARK: - Delete task (enqueues to outbox, with undo)
+
+    /// Tasks deleted within the last `undoWindow` seconds, by task id — what
+    /// the "deleted — Undo" bar offers to bring back.
+    private(set) var pendingDelete: [Int: VikunjaTask] = [:]
+
+    /// Queued `.delete` ops still inside their undo window → the task they
+    /// delete. A held op is persisted like any other, so quitting mid-window
+    /// doesn't lose the delete, but the drain skips it and the pending count
+    /// leaves it out until the window closes.
+    private var heldDeletes: [UUID: Int] = [:]
+    private var deleteTimers: [Task<Void, Never>] = []
+
+    /// Queued changes, not counting a delete the user can still take back.
+    var pendingChangeCount: Int {
+        outbox.ops.count - heldDeletes.count
+    }
 
     func deleteTask(task: VikunjaTask) async {
-        guard !refuseIfReadOnly(projectId: task.projectId, action: "delete") else { return }
-        DiagnosticLog.info("delete task \(task.id)\(task.id < 0 ? " (placeholder)" : "")")
-        undoneTasks.removeAll { $0.id == task.id }
-        lastServerUndone.removeAll { $0.id == task.id }
-        if task.id > 0 {
-            try? await VikunjaAPI.deleteTask(id: task.id)
-            // A placeholder delete never reached the server, so only nudge
-            // when there was a real task id to delete.
-            ChangeBeacon.publish(reason: "delete")
+        await deleteTasks([task])
+    }
+
+    /// Queues the deletes and hides the tasks at once; nothing is sent until
+    /// the undo window closes. Used to call the API directly and swallow any
+    /// failure, so a delete made offline vanished from the screen and then
+    /// came back with the next refresh.
+    func deleteTasks(_ tasks: [VikunjaTask]) async {
+        let deletable = tasks.filter { !isReadOnly($0) }
+        guard !deletable.isEmpty else {
+            if let first = tasks.first { _ = refuseIfReadOnly(projectId: first.projectId, action: "delete") }
+            return
         }
-        await ReminderScheduler.cancel(taskId: task.id, reason: "deleted")
+        var opIds: [UUID] = []
+        for task in deletable {
+            DiagnosticLog.info("delete task \(task.id)\(task.id < 0 ? " (placeholder)" : "") (undo window open)")
+            let op = PendingOp(id: UUID(), timestamp: Date(), ref: ref(for: task.id), kind: .delete)
+            // Held before it is appended, so no drain can see it unheld.
+            heldDeletes[op.id] = task.id
+            pendingDelete[task.id] = task
+            outbox.append(op)
+            opIds.append(op.id)
+        }
+        rebuildMergedTasks()
+        publishLocalChange()
+
+        let window = undoWindow
+        deleteTimers.append(Task { [weak self] in
+            try? await Task.sleep(for: .seconds(window))
+            guard !Task.isCancelled, let self else { return }
+            await commitDeletes(opIds: opIds)
+        })
+        for task in deletable {
+            await ReminderScheduler.cancel(taskId: task.id, reason: "deleted")
+        }
+    }
+
+    /// Takes back every delete still inside its undo window.
+    func undoDeletes() {
+        guard !heldDeletes.isEmpty else { return }
+        DiagnosticLog.info("undo delete ×\(heldDeletes.count)")
+        deleteTimers.forEach { $0.cancel() }
+        deleteTimers.removeAll()
+        for (opId, taskId) in heldDeletes {
+            outbox.remove(id: opId)
+            ReminderStore.clearTombstone(taskId: taskId)
+        }
+        heldDeletes.removeAll()
+        pendingDelete.removeAll()
+        rebuildMergedTasks()
+        publishLocalChange()
+        Task { await ReminderScheduler.sync(tasks: undoneTasks) }
+    }
+
+    private func commitDeletes(opIds: [UUID]) async {
+        for opId in opIds {
+            guard let taskId = heldDeletes.removeValue(forKey: opId) else { continue }
+            pendingDelete.removeValue(forKey: taskId)
+        }
+        if heldDeletes.isEmpty { deleteTimers.removeAll() }
+
+        // A task that never reached the server: drop its queued create and
+        // everything hanging off it, this delete included, instead of creating
+        // it only to delete it. Not while a drain is walking the queue — the
+        // create may be on the wire. Then the delete simply follows it out.
+        if !isDraining {
+            for opId in opIds {
+                guard let op = outbox.ops.first(where: { $0.id == opId }),
+                      case .client(let uuid) = op.ref,
+                      let create = outbox.ops.first(where: { $0.isCreate(of: uuid) }) else { continue }
+                for doomed in opsRemovedTogether(with: create) { outbox.remove(id: doomed.id) }
+                DiagnosticLog.info("delete: dropped queued create (never uploaded)")
+            }
+            rebuildMergedTasks()
+        }
+        await drainOutbox()
+    }
+
+    /// Shows a local change on the widgets without waiting for the next refresh.
+    private func publishLocalChange() {
+        WidgetCache.save(tasks: undoneTasks, projects: projects)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -933,6 +1114,32 @@ final class TaskStore {
             kind: .update(update: update)
         )
         outbox.append(op)
+        rebuildMergedTasks()
+        await drainOutbox()
+    }
+
+    /// The same kind of edit across several tasks — multi-select's Reschedule,
+    /// Move and Labels. Queues every op before one drain, rather than a drain
+    /// and a full refresh per task.
+    func updateMany(_ changes: [(taskId: Int, update: TaskUpdate)]) async {
+        var queued = 0
+        var refusedProject: Int?
+        for change in changes {
+            if let current = undoneTasks.first(where: { $0.id == change.taskId }), isReadOnly(current) {
+                refusedProject = current.projectId
+                continue
+            }
+            if let target = change.update.projectId, isReadOnly(projectId: target) {
+                refusedProject = target
+                continue
+            }
+            outbox.append(PendingOp(id: UUID(), timestamp: Date(), ref: ref(for: change.taskId),
+                                    kind: .update(update: change.update)))
+            queued += 1
+        }
+        if let refusedProject { _ = refuseIfReadOnly(projectId: refusedProject, action: "bulk update") }
+        guard queued > 0 else { return }
+        DiagnosticLog.info("bulk update ×\(queued)")
         rebuildMergedTasks()
         await drainOutbox()
     }
@@ -1067,7 +1274,7 @@ final class TaskStore {
             // Cleared before the pass, so a request arriving *during* it is
             // what the loop sees afterwards — not one this pass already served.
             drainRequestedWhileDraining = false
-            guard reachability.isOnline, !outbox.ops.isEmpty else { break }
+            guard canReachServer, outbox.ops.contains(where: { heldDeletes[$0.id] == nil }) else { break }
             passes += 1
 
             let pass = await performDrainPass()
@@ -1167,7 +1374,7 @@ final class TaskStore {
     /// seen by taking a fresh one, and a run of consecutive creates only
     /// coalesces into a single bulk request when the ops share a snapshot.
     private func performDrainPass() async -> DrainPass {
-        let snapshot = outbox.ops
+        let snapshot = outbox.ops.filter { heldDeletes[$0.id] == nil }
         DiagnosticLog.info("drain start: \(snapshot.count) ops [\(opCounts(snapshot))]")
         let drainClock = DiagnosticLog.Stopwatch()
         var okCount = 0
@@ -1258,7 +1465,8 @@ final class TaskStore {
                         labelIds: payload.labels.map(\.id),
                         reminders: payload.reminders,
                         repeatAfter: payload.repeatAfter,
-                        repeatMode: payload.repeatMode
+                        repeatMode: payload.repeatMode,
+                        startDate: payload.startDate
                     )
                     if case .client(let uuid) = op.ref {
                         outbox.remap(client: uuid, toServer: created.id)
@@ -1285,6 +1493,20 @@ final class TaskStore {
                         try await VikunjaAPI.removeRelation(taskId: parentId, otherTaskId: childId, kind: kind)
                     }
                     DiagnosticLog.info("op relation task \(parentId) → ok")
+                case .delete:
+                    guard let serverId = serverId(for: op.ref) else { continue }
+                    do {
+                        try await VikunjaAPI.deleteTask(id: serverId)
+                        DiagnosticLog.info("op delete task \(serverId) → ok")
+                    } catch let error as VikunjaAPI.APIError where error.isGone {
+                        // Already gone is what was asked for — including a
+                        // delete that landed but whose response was lost.
+                        DiagnosticLog.info("op delete task \(serverId) → already gone")
+                    }
+                    // Out of the baseline too: the op that hid it is about to
+                    // leave the queue, and if the refresh that follows fails,
+                    // the next rebuild would bring the row back.
+                    lastServerUndone.removeAll { $0.id == serverId }
                 }
                 outbox.remove(id: op.id)
                 okCount += 1
@@ -1337,8 +1559,11 @@ final class TaskStore {
                 // unlike the two cases above this one means we built a bad
                 // request and the log is the only place that shows up.
                 DiagnosticLog.warn("op \(opLabel(op)) → dropped (\(error.statusCode), rejected)")
-                outbox.remove(id: op.id)
-                droppedCount += 1
+                // With dependents: changes queued behind a create that will
+                // never land could otherwise never resolve and never leave.
+                let doomed = opsRemovedTogether(with: op)
+                for dead in doomed { outbox.remove(id: dead.id) }
+                droppedCount += doomed.count
             } catch {
                 // Network/server error — stop draining, retry next time
                 DiagnosticLog.warn("drain paused: \(VeyrnError.logDescription(for: error))")
@@ -1391,7 +1616,7 @@ final class TaskStore {
     /// builds these because it is the only place that can resolve a `TaskRef`
     /// to a task title.
     var pendingChanges: [PendingChange] {
-        outbox.ops.map { op in
+        outbox.ops.filter { heldDeletes[$0.id] == nil }.map { op in
             switch op.kind {
             case .create(let payload, _):
                 return PendingChange(
@@ -1422,6 +1647,12 @@ final class TaskStore {
                     kindLabel: String(localized: "Reopened", comment: "Pending Changes row: a queued task reopen"),
                     taskTitle: title(for: op.ref), queuedAt: op.timestamp, deletesTask: false
                 )
+            case .delete:
+                return PendingChange(
+                    id: op.id, icon: "trash",
+                    kindLabel: String(localized: "Deleted", comment: "Pending Changes row: a queued task deletion"),
+                    taskTitle: title(for: op.ref), queuedAt: op.timestamp, deletesTask: false
+                )
             case .relation(let parentRef, _, _, _):
                 return PendingChange(
                     id: op.id, icon: "link",
@@ -1437,7 +1668,7 @@ final class TaskStore {
     var pendingDiscardSummary: (creates: Int, others: Int) {
         var creates = 0
         var others = 0
-        for op in outbox.ops {
+        for op in outbox.ops where heldDeletes[op.id] == nil {
             if case .create = op.kind { creates += 1 } else { others += 1 }
         }
         return (creates, others)
@@ -1452,7 +1683,9 @@ final class TaskStore {
         switch ref {
         case .server(let id):
             if let task = undoneTasks.first(where: { $0.id == id })
-                ?? doneTasks.first(where: { $0.id == id }) {
+                ?? doneTasks.first(where: { $0.id == id })
+                // A queued delete's task is out of the merged list by design.
+                ?? lastServerUndone.first(where: { $0.id == id }) {
                 return task.title
             }
             return String(localized: "Task #\(id)", comment: "Pending Changes row fallback when the task isn't in the loaded lists")
@@ -1542,6 +1775,7 @@ final class TaskStore {
         let task = undoneTasks.first(where: { $0.id == id })
             ?? doneTasks.first(where: { $0.id == id })
             ?? pendingUndo[id]
+            ?? lastServerUndone.first(where: { $0.id == id })
         return task?.projectId
     }
 
@@ -1553,10 +1787,11 @@ final class TaskStore {
             DiagnosticLog.info("discardAll ignored — drain in progress")
             return
         }
-        guard !outbox.ops.isEmpty else { return }
+        let discardable = outbox.ops.filter { heldDeletes[$0.id] == nil }
+        guard !discardable.isEmpty else { return }
         let summary = pendingDiscardSummary
         await applyDiscard(
-            of: outbox.ops,
+            of: discardable,
             logHead: "discard all: \(summary.creates) create, \(summary.others) other",
             cascadeExtra: 0
         )
@@ -1570,6 +1805,7 @@ final class TaskStore {
     @MainActor
     private func applyDiscard(of discarded: [PendingOp], logHead: String, cascadeExtra: Int) async {
         let hadComplete = discarded.contains { if case .complete = $0.kind { return true } else { return false } }
+        let hadDelete = discarded.contains { if case .delete = $0.kind { return true } else { return false } }
         let hadReopen = discarded.contains { if case .reopen = $0.kind { return true } else { return false } }
 
         for op in discarded {
@@ -1590,6 +1826,10 @@ final class TaskStore {
                 // from the server (which still reports it done) now the op is
                 // gone; offline, it returns on the next Logbook sync.
                 break
+            case .delete:
+                // The row comes back from the server list below; its reminders
+                // need the tombstone lifted before `sync` will re-arm them.
+                if let id = localId(for: op.ref) { ReminderStore.clearTombstone(taskId: id) }
             case .create, .update, .relation:
                 // No explicit undo — `rebuildMergedTasks()` re-derives the
                 // correct state from `lastServerUndone` once the op is gone.
@@ -1610,7 +1850,7 @@ final class TaskStore {
         WidgetCenter.shared.reloadAllTimelines()
         DiagnosticLog.info("\(logHead)\(cascadeExtra > 0 ? " (+\(cascadeExtra) dependent)" : "")")
 
-        if hadComplete {
+        if hadComplete || hadDelete {
             await ReminderScheduler.sync(tasks: undoneTasks)
         }
         if hadReopen {
@@ -1647,7 +1887,8 @@ final class TaskStore {
             tasks: payloads.map {
                 VikunjaAPI.NewTask(title: $0.title, description: $0.description, dueDate: $0.dueDate,
                                    priority: $0.priority, reminders: $0.reminders,
-                                   repeatAfter: $0.repeatAfter, repeatMode: $0.repeatMode)
+                                   repeatAfter: $0.repeatAfter, repeatMode: $0.repeatMode,
+                                   startDate: $0.startDate)
             }
         )
 
@@ -1722,6 +1963,7 @@ final class TaskStore {
             case .complete: counts["complete", default: 0] += 1
             case .reopen: counts["reopen", default: 0] += 1
             case .relation: counts["relation", default: 0] += 1
+            case .delete: counts["delete", default: 0] += 1
             }
         }
         return counts.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
@@ -1734,6 +1976,7 @@ final class TaskStore {
         case .complete: return "complete task \(serverId(for: op.ref).map(String.init) ?? "?")"
         case .reopen: return "reopen task \(serverId(for: op.ref).map(String.init) ?? "?")"
         case .relation: return "relation"
+        case .delete: return "delete task \(serverId(for: op.ref).map(String.init) ?? "?")"
         }
     }
 
@@ -1763,6 +2006,7 @@ final class TaskStore {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
                 guard !Task.isCancelled else { break }
+                self?.importSharedTasks()
                 await self?.drainOutbox()
                 await self?.refreshIfStale(background: true, reason: "poll")
             }
@@ -1798,6 +2042,13 @@ final class TaskStore {
     private let projectsCacheKey = "app.cache.projects"
     private let labelsCacheKey = "app.cache.labels"
     private let doneTasksCacheKey = "app.cache.doneTasks"
+    private let savedFiltersCacheKey = "app.cache.savedFilters"
+    private let savedFilterTaskIdsCacheKey = "app.cache.savedFilterTaskIds"
+
+    private func saveSavedFilterCache() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(savedFilters), forKey: savedFiltersCacheKey)
+        UserDefaults.standard.set(try? JSONEncoder().encode(savedFilterTaskIds), forKey: savedFilterTaskIdsCacheKey)
+    }
 
     private func loadCache() {
         if let data = UserDefaults.standard.data(forKey: tasksCacheKey),
@@ -1809,7 +2060,16 @@ final class TaskStore {
         }
         if let data = UserDefaults.standard.data(forKey: projectsCacheKey),
            let projs = try? JSONDecoder().decode([VikunjaProject].self, from: data) {
-            projects = projs
+            // Caches written before 4.0 hold saved filters among the projects.
+            projects = projs.filter { $0.id > 0 }
+        }
+        if let data = UserDefaults.standard.data(forKey: savedFiltersCacheKey),
+           let filters = try? JSONDecoder().decode([VikunjaProject].self, from: data) {
+            savedFilters = filters
+        }
+        if let data = UserDefaults.standard.data(forKey: savedFilterTaskIdsCacheKey),
+           let ids = try? JSONDecoder().decode([Int: [Int]].self, from: data) {
+            savedFilterTaskIds = ids
         }
         if let data = UserDefaults.standard.data(forKey: labelsCacheKey),
            let lbls = try? JSONDecoder().decode([VikunjaLabel].self, from: data) {
@@ -1829,6 +2089,7 @@ final class TaskStore {
         UserDefaults.standard.set(try? JSONEncoder().encode(undoneTasks), forKey: tasksCacheKey)
         UserDefaults.standard.set(try? JSONEncoder().encode(projects), forKey: projectsCacheKey)
         UserDefaults.standard.set(try? JSONEncoder().encode(labels), forKey: labelsCacheKey)
+        saveSavedFilterCache()
         WidgetCache.save(tasks: undoneTasks, projects: projects)
         DiagnosticLog.info("widget cache saved: \(undoneTasks.count) tasks, \(projects.count) projects")
     }

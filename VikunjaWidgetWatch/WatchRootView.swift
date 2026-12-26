@@ -37,7 +37,7 @@ struct WatchRootView: View {
             await store.refresh()
             #if DEBUG
             if ScreenshotMode.isActive {
-                openScheduled = ScreenshotMode.route == "scheduled"
+                openScheduled = ["scheduled", "add"].contains(ScreenshotMode.route)
                 try? await Task.sleep(for: .seconds(3))
                 ScreenshotMode.markReady()
             }
@@ -45,3 +45,19 @@ struct WatchRootView: View {
         }
     }
 }
+
+#if DEBUG
+extension View {
+    /// App Store screenshots: moves the list past the Refresh button so the
+    /// picture shows tasks. Does nothing unless `ScreenshotMode` is active.
+    func screenshotScroll(to id: Int?) -> some View {
+        ScrollViewReader { proxy in
+            task(id: id) {
+                guard ScreenshotMode.isActive, let id else { return }
+                try? await Task.sleep(for: .seconds(1.5))
+                proxy.scrollTo(id, anchor: .top)
+            }
+        }
+    }
+}
+#endif

@@ -21,6 +21,10 @@ struct ScheduledListView: View {
                 }
             }
         }
+        #if DEBUG
+        .screenshotScroll(to: store.scheduledGroups().first?.tasks.first?.id)
+        .task { if ScreenshotMode.route == "add" { showingAdd = true } }
+        #endif
         .navigationTitle("Scheduled")
         .refreshable { await store.refresh() }
         .toolbar {

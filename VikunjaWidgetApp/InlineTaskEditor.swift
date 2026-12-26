@@ -954,18 +954,11 @@ private struct MacTitleTextField: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NonSelectingNSTextField {
         let tf = NonSelectingNSTextField()
-        tf.isBordered = false
-        tf.isBezeled = false
-        tf.drawsBackground = false
         tf.isEditable = true
         tf.isSelectable = true
-        tf.font = .systemFont(ofSize: 23, weight: .bold)
         tf.textColor = .labelColor
         tf.focusRingType = .none
-        tf.usesSingleLineMode = false
-        tf.cell?.wraps = true
-        tf.cell?.isScrollable = false
-        tf.lineBreakMode = .byWordWrapping
+        Self.style(tf)
         tf.placeholderString = "Task title"
         tf.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         tf.delegate = context.coordinator
@@ -975,13 +968,37 @@ private struct MacTitleTextField: NSViewRepresentable {
     func updateNSView(_ nsView: NonSelectingNSTextField, context: Context) {
         if nsView.stringValue != text { nsView.stringValue = text }
         nsView.textColor = .labelColor
+        nsView.invalidateIntrinsicContentSize()
     }
+
+    /// Everything that affects how the title wraps, shared with `measurer`.
+    private static func style(_ tf: NSTextField) {
+        tf.isBordered = false
+        tf.isBezeled = false
+        tf.drawsBackground = false
+        tf.font = .systemFont(ofSize: 23, weight: .bold)
+        tf.usesSingleLineMode = false
+        tf.cell?.wraps = true
+        tf.cell?.isScrollable = false
+        tf.lineBreakMode = .byWordWrapping
+    }
+
+    /// Never on screen. The visible field can't measure itself: it is being
+    /// edited from the moment the editor opens, and AppKit doesn't report a
+    /// wrapped height for a field that is being edited, which clipped long titles.
+    private static let measurer: NSTextField = {
+        let tf = NSTextField()
+        style(tf)
+        return tf
+    }()
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NonSelectingNSTextField, context: Context) -> CGSize? {
         let width = proposal.width ?? 400
-        nsView.preferredMaxLayoutWidth = width
-        let height = nsView.intrinsicContentSize.height
-        return CGSize(width: width, height: max(height, 28))
+        guard width > 0, width.isFinite else { return nil }
+        Self.measurer.stringValue = text
+        let height = Self.measurer.cell?.cellSize(
+            forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 0
+        return CGSize(width: width, height: max(ceil(height), 28))
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(binding: $text) }

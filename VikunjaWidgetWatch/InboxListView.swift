@@ -17,6 +17,9 @@ struct InboxListView: View {
                 WatchTaskRow(store: store, task: task)
             }
         }
+        #if DEBUG
+        .screenshotScroll(to: store.inboxTasks().first?.id)
+        #endif
         .navigationTitle("Inbox")
         .refreshable { await store.refresh() }
         .toolbar {

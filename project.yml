@@ -9,7 +9,7 @@ options:
 packages:
   TelemetryDeck:
     url: https://github.com/TelemetryDeck/SwiftSDK
-    from: "2.0.0"
+    from: "3.0.2"
 
 settings:
   SWIFT_VERSION: "5"
@@ -258,6 +258,7 @@ targets:
           - ErrorMessages.swift
           - DiagnosticLog.swift
           - DemoServer.swift
+          - ScreenshotMode.swift
           - DayLabel.swift
           - Localizable.xcstrings
     entitlements:
@@ -291,6 +292,7 @@ targets:
           - ErrorMessages.swift
           - DiagnosticLog.swift
           - DemoServer.swift
+          - ScreenshotMode.swift
           - DayLabel.swift
           - Localizable.xcstrings
     entitlements:

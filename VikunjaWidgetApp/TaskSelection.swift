@@ -235,35 +235,13 @@ private struct BulkLabelSheet: View {
     /// Label id → put on every task (true) or taken off every task (false).
     @State private var changes: [Int: Bool] = [:]
 
-    private enum Coverage { case none, some, all }
-
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(store.labels.sorted { $0.title.localizedCompare($1.title) == .orderedAscending }) { label in
-                    let coverage = coverage(of: label.id)
-                    Button {
-                        changes[label.id] = coverage != .all
-                    } label: {
-                        HStack {
-                            Image(systemName: icon(coverage))
-                                .foregroundStyle(coverage == .none ? Color.secondary : Color.accentColor)
-                            Text(label.title).foregroundStyle(.primary)
-                            Spacer()
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(coverage == .all ? .isSelected : [])
-                }
-                if store.labels.isEmpty {
-                    Text("No labels yet").foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("Labels")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
+            LabelPickerList(
+                store: store,
+                coverage: { coverage(of: $0.id) },
+                onTap: { changes[$0.id] = coverage(of: $0.id) != .all }
+            )
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -277,23 +255,13 @@ private struct BulkLabelSheet: View {
                 }
             }
         }
-        #if os(macOS)
-        .frame(minWidth: 320, idealWidth: 360, minHeight: 380, idealHeight: 440)
-        #endif
+        .labelPickerSheetSize()
     }
 
-    private func coverage(of labelId: Int) -> Coverage {
+    private func coverage(of labelId: Int) -> LabelCoverage {
         if let forced = changes[labelId] { return forced ? .all : .none }
         let count = tasks.filter { ($0.labels ?? []).contains { $0.id == labelId } }.count
         return count == 0 ? .none : count == tasks.count ? .all : .some
-    }
-
-    private func icon(_ coverage: Coverage) -> String {
-        switch coverage {
-        case .none: return "circle"
-        case .some: return "minus.circle.fill"
-        case .all:  return "checkmark.circle.fill"
-        }
     }
 }
 

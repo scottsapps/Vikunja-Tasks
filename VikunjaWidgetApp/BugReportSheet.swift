@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The actual report-a-bug actions: explanation, log size, and the three
-/// buttons. Shared by `BugReportSheet` (iOS's and onboarding's modal) and the
+/// actions. Shared by `BugReportSheet` (iOS's and onboarding's modal) and the
 /// macOS Settings "Support" tab, which shows this directly — no launcher
 /// button in between — since a tab is already one click from Settings' root.
 ///
@@ -15,70 +15,78 @@ struct BugReportBody: View {
 
     // Loaded once, off the main thread. As a computed property this re-read
     // every log file from disk on every SwiftUI body pass.
-    @State private var logSizeDescription = " "
+    @State private var logByteCount: Int?
 
     var body: some View {
-        VStack(spacing: 24) {
-            VStack(spacing: 8) {
-                Image(systemName: "ladybug")
-                    .font(.system(size: 44))
-                    .foregroundStyle(.secondary)
-                Text("Attach diagnostic log?")
-                    .font(.title2.bold())
-                Text("""
-                The log records what Veyrn did — app launches, sync \
-                results, errors. It never includes your server address, \
-                your API token, or anything about your tasks: no \
-                titles, projects, labels, or dates.
-                \(logSizeDescription)
-                """)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
-            }
-            .padding(.top, 24)
-
-            Divider()
-
-            VStack(spacing: 12) {
+        Form {
+            Section {
+                #if os(macOS)
+                LabeledContent {
+                    Button("View Log") { showLogViewer = true }
+                } label: {
+                    Text("Diagnostic Log")
+                    logSize
+                }
+                #else
                 Button {
                     showLogViewer = true
                 } label: {
-                    Label("View Log", systemImage: "doc.text")
-                        .frame(maxWidth: .infinity)
+                    HStack {
+                        Label("View Log", systemImage: "doc.text")
+                        Spacer(minLength: 8)
+                        // `.secondary` would be a pale version of the button's tint.
+                        logSize.foregroundStyle(Color.secondary)
+                    }
                 }
-                .buttonStyle(.bordered)
-
-                Button {
-                    BugReportMail.present(attachLog: false) { onSent() }
-                } label: {
-                    Label("Send Without Log", systemImage: "envelope")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-
-                Button {
-                    BugReportMail.present(attachLog: true) { onSent() }
-                } label: {
-                    Label("Send With Log", systemImage: "paperclip")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
+                #endif
+            } footer: {
+                Text("The log records what Veyrn did — app launches, sync results, errors. It never includes your server address, your API token, or anything about your tasks: no titles, projects, labels, or dates.").formNote()
             }
-            .padding(.horizontal)
+
+            Section {
+                #if os(macOS)
+                HStack {
+                    Spacer()
+                    Button("Send Without Log") { send(attachLog: false) }
+                    Button("Send With Log") { send(attachLog: true) }
+                        .buttonStyle(.borderedProminent)
+                }
+                #else
+                Button { send(attachLog: true) } label: {
+                    Label("Send With Log", systemImage: "paperclip")
+                }
+                Button { send(attachLog: false) } label: {
+                    Label("Send Without Log", systemImage: "envelope")
+                }
+                #endif
+            } footer: {
+                Text("Sends a report to \(BugReportMail.supportAddress).").formNote()
+            }
         }
+        .formStyle(.grouped)
         .sheet(isPresented: $showLogViewer) {
             LogViewerView()
         }
         .task {
-            let bytes = await Task.detached(priority: .utility) {
+            logByteCount = await Task.detached(priority: .utility) {
                 DiagnosticLog.bundledByteCount()
             }.value
-            logSizeDescription = bytes == 0
-                ? "Log is empty."
-                : "Size: \(max(1, bytes / 1024)) KB"
         }
+    }
+
+    @ViewBuilder
+    private var logSize: some View {
+        if let logByteCount {
+            if logByteCount == 0 {
+                Text("Log is empty.")
+            } else {
+                Text(Int64(logByteCount), format: .byteCount(style: .file))
+            }
+        }
+    }
+
+    private func send(attachLog: Bool) {
+        BugReportMail.present(attachLog: attachLog) { onSent() }
     }
 }
 
@@ -93,7 +101,6 @@ struct BugReportSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 BugReportBody(onSent: { dismiss() })
-                Spacer(minLength: 0)
 
                 #if os(macOS)
                 // macOS has no swipe-to-dismiss, and .cancellationAction
@@ -105,7 +112,7 @@ struct BugReportSheet: View {
                         .keyboardShortcut(.cancelAction)
                 }
                 .padding(.horizontal)
-                .padding(.bottom, 16)
+                .padding(.vertical, 16)
                 #endif
             }
             .navigationTitle("Report a Bug")

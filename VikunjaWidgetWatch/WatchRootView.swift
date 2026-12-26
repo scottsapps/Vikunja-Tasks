@@ -3,6 +3,9 @@ import SwiftUI
 struct WatchRootView: View {
     @Bindable var store: WatchStore
     @State private var openScheduled = false
+    #if DEBUG
+    @State private var openInbox = ScreenshotMode.route == "inbox"
+    #endif
 
     var body: some View {
         NavigationStack {
@@ -22,6 +25,9 @@ struct WatchRootView: View {
             .navigationDestination(isPresented: $openScheduled) {
                 ScheduledListView(store: store)
             }
+            #if DEBUG
+            .navigationDestination(isPresented: $openInbox) { InboxListView(store: store) }
+            #endif
         }
         .onOpenURL { url in
             if url.host == "scheduled" { openScheduled = true }
@@ -29,6 +35,13 @@ struct WatchRootView: View {
         .task {
             store.loadFromCache()
             await store.refresh()
+            #if DEBUG
+            if ScreenshotMode.isActive {
+                openScheduled = ScreenshotMode.route == "scheduled"
+                try? await Task.sleep(for: .seconds(3))
+                ScreenshotMode.markReady()
+            }
+            #endif
         }
     }
 }

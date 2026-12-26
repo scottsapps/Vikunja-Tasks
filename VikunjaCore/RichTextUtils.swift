@@ -29,8 +29,32 @@ enum RichTextUtils {
         let mutable = NSMutableAttributedString(attributedString: parsed)
         mutable.removeAttribute(.foregroundColor, range: NSRange(location: 0, length: mutable.length))
         normalizeFonts(in: mutable)
+        #if os(macOS)
+        removeListMarkers(in: mutable)
+        #endif
         return mutable
     }
+
+    #if os(macOS)
+    /// The parser writes each list marker into the text ("\t•\t"), and the Mac's
+    /// text view also draws one from the paragraph's `textLists`, so every bullet
+    /// and number showed twice. Keep the drawn one, which is also all that the
+    /// editor's own list button makes. `html(from:)` reads `textLists` either way.
+    private static func removeListMarkers(in text: NSMutableAttributedString) {
+        let ns = text.string as NSString
+        var markers: [NSRange] = []
+        var location = 0
+        while location < ns.length {
+            let paragraph = ns.paragraphRange(for: NSRange(location: location, length: 0))
+            location = NSMaxRange(paragraph)
+            let style = text.attribute(.paragraphStyle, at: paragraph.location, effectiveRange: nil) as? NSParagraphStyle
+            guard style?.textLists.isEmpty == false else { continue }
+            let content = strippingListMarker(ns, in: paragraph)
+            markers.append(NSRange(location: paragraph.location, length: content.location - paragraph.location))
+        }
+        for marker in markers.reversed() { text.deleteCharacters(in: marker) }
+    }
+    #endif
 
     // MARK: - Formatting the editor can't keep
 

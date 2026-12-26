@@ -302,6 +302,9 @@ enum DiagnosticLog {
     /// App Group (not Application Support) so the app can read the widget
     /// extension's log too — both processes share the same container.
     static let logsDirectory: URL = {
+        #if DEBUG
+        if ScreenshotMode.isActive { return FileManager.default.temporaryDirectory }
+        #endif
         let base = FileManager.default
             .containerURL(forSecurityApplicationGroupIdentifier: VikunjaConfig.appGroupSuite)
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

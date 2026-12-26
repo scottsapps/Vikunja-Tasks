@@ -17,7 +17,7 @@ enum DemoServer {
     static let host = "https://demo.invalid"
     static let token = "veyrn-demo-account"
 
-    private static let storeKey = "veyrn.demo.data.v1"
+    static let storeKey = "veyrn.demo.data.v1"
     private static let dateFields = ["due_date", "start_date", "done_at", "deleted_at", "updated"]
     private static let lock = NSLock()
 

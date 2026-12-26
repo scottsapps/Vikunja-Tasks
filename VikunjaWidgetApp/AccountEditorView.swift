@@ -14,10 +14,8 @@ struct AccountEditorView: View {
     var store: TaskStore
     var onComplete: () -> Void
 
-    private enum ServerKind { case cloud, custom }
-
     @State private var name = ""
-    @State private var serverKind: ServerKind = .custom
+    @State private var serverKind: AccountServerKind = .custom
     @State private var host = ""
     @State private var token = ""
     @State private var errorMessage: String?
@@ -77,89 +75,20 @@ struct AccountEditorView: View {
 
     // MARK: - Fields
 
-    /// Deliberately **not** a `Form`. On macOS a `Form` promotes each field's
-    /// placeholder string into a leading label column, which stranded the
-    /// example URL and "tk_…" out in the margin and pushed the fields off the
-    /// sheet. Outside a Form the title renders as a normal placeholder, so one
-    /// layout works on both platforms — same structure `SettingsView` uses.
     private var fields: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Account Name")
-                        .font(.headline)
-                    TextField("Personal", text: $name)
-                        .textFieldStyle(.roundedBorder)
-                        .onChange(of: name) { _, newValue in
-                            if newValue.count > VikunjaConfig.maxAccountNameLength {
-                                name = String(newValue.prefix(VikunjaConfig.maxAccountNameLength))
-                            }
-                        }
-                    Text("\(name.count)/\(VikunjaConfig.maxAccountNameLength) characters")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+        Form {
+            AccountFormSections(name: $name, serverKind: $serverKind, host: $host, token: $token,
+                                errorMessage: errorMessage)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Server")
-                        .font(.headline)
-                    Picker("Server", selection: $serverKind) {
-                        Text("Custom server").tag(ServerKind.custom)
-                        Text("Vikunja Cloud").tag(ServerKind.cloud)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .onChange(of: serverKind) { _, kind in
-                        if kind == .cloud { host = VikunjaConfig.vikunjaCloudHost }
-                    }
-
-                    if serverKind == .custom {
-                        TextField("https://tasks.example.com", text: $host)
-                            .textFieldStyle(.roundedBorder)
-                            #if os(iOS)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                            .keyboardType(.URL)
-                            #endif
-                        Text("Your Vikunja server — without /api/v1")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("API Token")
-                        .font(.headline)
-                    SecureField("tk_…", text: $token)
-                        .textFieldStyle(.roundedBorder)
-                        #if os(iOS)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        #endif
-                    Text("Vikunja → Profile → Settings → API Tokens")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("Recommended: set a long expiration (1 year or more) and grant all permissions.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
-
-                if isEditMode {
-                    Divider()
+            if isEditMode {
+                Section {
                     Button("Delete Account", role: .destructive) {
                         showDeleteConfirm = true
                     }
                 }
             }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .formStyle(.grouped)
     }
 
     // MARK: - Helpers

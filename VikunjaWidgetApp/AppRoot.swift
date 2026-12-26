@@ -210,6 +210,12 @@ struct AppRoot: View {
         // long-standing default instead of an empty placeholder.
         _selection = State(initialValue: destination ?? .today)
         #endif
+        #if DEBUG
+        if ScreenshotMode.isActive {
+            _navPath = State(initialValue: ScreenshotStage.page.map { [$0] } ?? [])
+            _selection = State(initialValue: ScreenshotStage.page ?? .today)
+        }
+        #endif
     }
 
     var body: some View {
@@ -263,6 +269,24 @@ struct AppRoot: View {
             // cached project list is already loaded, so catch it before the
             // "Project not found" placeholder shows.
             if !store.projects.isEmpty { pruneVanishedProject(from: store.projects) }
+            #if DEBUG
+            if ScreenshotMode.isActive {
+                #if os(macOS)
+                await ScreenshotStage.placeWindow()
+                if let page = ScreenshotStage.page { selection = page }
+                #endif
+                await store.refresh(reason: "screenshot")
+                ScreenshotStage.unfoldProjects(in: store)
+                if ScreenshotMode.route == "quickadd" { showQuickAdd = true }
+                try? await Task.sleep(for: .seconds(2))
+                #if os(macOS)
+                await ScreenshotStage.settleWindow()
+                #endif
+                try? await Task.sleep(for: .seconds(1))
+                ScreenshotMode.markReady()
+                return
+            }
+            #endif
             _ = await ReminderScheduler.requestPermission()
             guard VikunjaConfig.isConfigured else { return }
             #if os(iOS)

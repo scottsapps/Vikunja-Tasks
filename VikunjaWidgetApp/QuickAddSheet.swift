@@ -187,6 +187,9 @@ struct QuickAddSheet: View {
         }
         .onAppear {
             fieldFocused = true
+            #if DEBUG
+            if let text = ScreenshotMode.argument("Text") { inputText = text }
+            #endif
             DiagnosticLog.breadcrumb("quickAdd.open")
         }
         .onDisappear { DiagnosticLog.endBreadcrumb("quickAdd.open") }
@@ -198,7 +201,7 @@ struct QuickAddSheet: View {
             RepeatPickerSheet(repeatAfter: $expandedRepeatAfter, repeatMode: $expandedRepeatMode)
         }
         .sheet(isPresented: $showLabelPicker) {
-            labelPickerSheet
+            LabelPickerSheet(store: store, selection: $expandedLabelIds)
         }
         #if os(macOS)
         .frame(minWidth: 440, idealWidth: 520, maxWidth: 520)
@@ -249,7 +252,8 @@ struct QuickAddSheet: View {
     // MARK: - Notes block
 
     private var expandedNotesBlock: some View {
-        TextField("Notes…", text: $expandedNotes, axis: .vertical)
+        TextField("Notes…", text: $expandedNotes, prompt: Text("Notes…").asPrompt, axis: .vertical)
+            .textFieldStyle(.plain)
             .font(.system(size: 14))
             .foregroundStyle(primaryText)
             .lineLimit(2...6)
@@ -427,7 +431,8 @@ struct QuickAddSheet: View {
                     Circle().stroke(mutedText, lineWidth: 1.5).frame(width: 21, height: 21)
                     Image(systemName: "plus").font(.system(size: 10, weight: .bold)).foregroundStyle(mutedText)
                 }
-                TextField("Add subtask…", text: $newSubtaskTitle)
+                TextField("Add subtask…", text: $newSubtaskTitle, prompt: Text("Add subtask…").asPrompt)
+                    .textFieldStyle(.plain)
                     .font(.system(size: 15))
                     .foregroundStyle(mutedText)
                     #if os(iOS)
@@ -703,43 +708,6 @@ struct QuickAddSheet: View {
     }
 
     // MARK: - Label picker
-
-    private var labelPickerSheet: some View {
-        NavigationStack {
-            List {
-                ForEach(store.labels.sorted { $0.title.localizedCompare($1.title) == .orderedAscending }) { label in
-                    Button {
-                        if expandedLabelIds.contains(label.id) {
-                            expandedLabelIds.remove(label.id)
-                        } else {
-                            expandedLabelIds.insert(label.id)
-                        }
-                    } label: {
-                        HStack {
-                            let isSelected = expandedLabelIds.contains(label.id)
-                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(isSelected ? Color.accentColor : .secondary)
-                            Text(label.title).foregroundStyle(.primary)
-                            Spacer()
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-                if store.labels.isEmpty {
-                    Text("No labels yet").foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("Labels")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { showLabelPicker = false }.fontWeight(.semibold)
-                }
-            }
-        }
-    }
 
     // MARK: - Submission
 

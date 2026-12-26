@@ -195,6 +195,9 @@ enum ChangeBeacon {
     /// `desiredKeys`, no queryable index required. Database/zone subscriptions
     /// only fire in a custom zone, hence `ensureZoneExists()` first.
     static func registerForNudges() {
+        #if DEBUG
+        if ScreenshotMode.isActive { return }
+        #endif
         guard !disabledForSession else { return }
         guard defaults?.bool(forKey: subscribedFlagKey) != true else { return }
 

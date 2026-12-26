@@ -13,39 +13,63 @@ enum VeyrnTelemetry {
 
     // MARK: - Lifecycle
 
-    private static var didInitialize = false
+    private static let appID = "5C1C6525-EC34-4D78-99A4-FCB2421B1E29"
+    /// The organization's namespace in the TelemetryDeck dashboard. SDK 3 puts it
+    /// in the upload URL, so a wrong value loses every signal without an error.
+    private static let namespace = "net.angstreich.scottsapps"
+
+    private static let lock = NSLock()
+    /// SDK 3 is async; this chain keeps start, stop and signals in call order.
+    private static var lastWork: Task<Void, Never>?
+    private static var isActive = false
+    private static var sdkStarted = false
+
+    private static func enqueue(_ work: @escaping @Sendable () async -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        let previous = lastWork
+        lastWork = Task {
+            await previous?.value
+            await work()
+        }
+    }
 
     /// Starts the SDK only for a user who has opted in. The SDK sends
     /// `TelemetryDeck.Session.started` on its own the moment it initializes, so
     /// initializing for an opted-out user would still transmit — `signal(_:)`'s
     /// own opt-in check can't stop that. SCOTUSWatch behaves the same way.
     static func initialize() {
-        guard VikunjaConfig.telemetryOptIn, !didInitialize else { return }
-        // App ID is for Veyrn specifically (not shared with SCOTUSWatch).
-        let config = TelemetryDeck.Config(appID: "5C1C6525-EC34-4D78-99A4-FCB2421B1E29")
-        // A plain per-signal parameter (the SDK's own `namespace:` initializer
-        // argument is a different thing — a server-side segregation we don't use).
-        // Kept because it has been on every signal so far and dashboards may
-        // filter on it.
-        config.defaultParameters = { ["namespace": "net.angstreich.scottsapps"] }
-        TelemetryDeck.initialize(config: config)
-        didInitialize = true
+        guard VikunjaConfig.telemetryOptIn, !isActive else { return }
+        isActive = true
+        enqueue {
+            await TelemetryDeck.setAnalyticsDisabled(false)
+            guard !sdkStarted else { return }
+            do {
+                // The `namespace` parameter has been on every signal so far and
+                // dashboards may filter on it.
+                try await TelemetryDeck.initialize(
+                    appID: appID, namespace: namespace, defaultParameters: ["namespace": namespace])
+                sdkStarted = true
+            } catch {
+                DiagnosticLog.error("telemetry: SDK failed to start")
+            }
+        }
     }
 
-    /// Called by both privacy toggles. Turning it on starts the SDK; turning it
-    /// off shuts it down so the SDK's own automatic signals stop too.
+    /// Called by both privacy toggles. Turning it off also stops the SDK's own
+    /// automatic signals and discards whatever is waiting to upload —
+    /// `terminate()` would send it.
     static func setOptIn(_ on: Bool) {
         if on {
             initialize()
-        } else if didInitialize {
-            TelemetryDeck.terminate()
-            didInitialize = false
+        } else {
+            isActive = false
+            enqueue { await TelemetryDeck.setAnalyticsDisabled(true) }
         }
     }
 
     static func signal(_ name: String, parameters: [String: String] = [:]) {
-        guard VikunjaConfig.telemetryOptIn, didInitialize else { return }
-        TelemetryDeck.signal(name, parameters: parameters)
+        guard VikunjaConfig.telemetryOptIn, isActive else { return }
+        enqueue { await TelemetryDeck.event(name, parameters: EventParameters(parameters)) }
     }
 
     // MARK: - Helpers
@@ -184,7 +208,7 @@ enum VeyrnTelemetry {
     static func sendDailySnapshotIfNeeded(
         accountCount: Int, projectCount: Int, openTaskCount: Int, outboxDepth: Int
     ) async {
-        guard VikunjaConfig.telemetryOptIn, didInitialize, !VikunjaConfig.isDemo else { return }
+        guard VikunjaConfig.telemetryOptIn, isActive, !VikunjaConfig.isDemo else { return }
         if let last = UserDefaults.standard.object(forKey: snapshotDateKey) as? Date,
            Calendar.current.isDateInToday(last) { return }
         UserDefaults.standard.set(Date(), forKey: snapshotDateKey)

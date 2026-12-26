@@ -5,8 +5,6 @@ struct SettingsView: View {
     var store: TaskStore
     var onSave: (() -> Void)? = nil
 
-    private enum ServerKind { case cloud, custom }
-
     @State private var accounts: [VeyrnAccount] = []
     @State private var showBugReport = false
     @State private var showHelp = false
@@ -15,7 +13,7 @@ struct SettingsView: View {
     // matching the pre-multi-account first-run flow (no navigating two
     // levels deep just to type a token).
     @State private var name = ""
-    @State private var serverKind: ServerKind = .custom
+    @State private var serverKind: AccountServerKind = .custom
     @State private var host = ""
     @State private var token = ""
     @State private var errorMessage: String?
@@ -71,35 +69,32 @@ struct SettingsView: View {
 
     private var onboardingBody: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Welcome to Veyrn")
-                            .font(.title2)
-                            .fontWeight(.semibold)
-                        Text("Connect to your Vikunja instance.")
-                            .foregroundStyle(.secondary)
-                    }
+            #if os(macOS)
+            // A header-only section collapses into the next one in a macOS form.
+            welcomeTitle
+                .padding(.horizontal, 30)
+                .padding(.top, 20)
+                .frame(maxWidth: 600, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            #endif
+            onboardingForm
+                #if os(macOS)
+                .frame(maxWidth: 600)
+                .frame(maxWidth: .infinity)
+                #endif
 
-                    onboardingForm
-
-                    demoSection
-
-                    // Kept in both layouts, so someone who cannot sign in still has a
-                    // way to report why.
-                    helpSection
-                }
-            }
-
+            // Outside the form, so it stays in reach above the keyboard.
+            Divider()
             HStack {
                 Spacer()
                 Button("Get Started") { getStarted() }
                     .buttonStyle(.borderedProminent)
                     .disabled(!canSaveOnboarding)
             }
-            .padding(.top, 16)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+            .background(.bar)
         }
-        .padding(32)
         .onAppear {
             reload()
             if !didSignalFormOpen {
@@ -109,6 +104,41 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showBugReport) { BugReportSheet() }
         .sheet(isPresented: $showHelp) { HelpSheet() }
+    }
+
+    private var welcomeTitle: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Welcome to Veyrn")
+                .font(.title2)
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.primary)
+            Text("Connect to your Vikunja instance.")
+                .font(.body)
+                .foregroundStyle(Color.secondary)
+        }
+        .textCase(nil)
+    }
+
+    private var onboardingForm: some View {
+        Form {
+            #if os(iOS)
+            Section {
+                EmptyView()
+            } header: {
+                welcomeTitle
+            }
+            #endif
+
+            AccountFormSections(name: $name, serverKind: $serverKind, host: $host, token: $token,
+                                errorMessage: errorMessage)
+
+            demoSection
+
+            // Kept in both layouts, so someone who cannot sign in still has a
+            // way to report why.
+            helpSection
+        }
+        .formStyle(.grouped)
     }
 
     // MARK: - Configured settings
@@ -160,7 +190,9 @@ struct SettingsView: View {
                     }
 
                     NavigationLink {
-                        pane("Calendar") { CalendarSettingsView() }
+                        CalendarSettingsView()
+                            .navigationTitle("Calendar")
+                            .navigationBarTitleDisplayMode(.inline)
                     } label: {
                         settingsRow("Calendar", systemImage: "calendar",
                                     detail: Text(CalendarSettingsSummary.current))
@@ -188,9 +220,8 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    // Pushed directly, not through `pane(_:)` — that wraps
-                    // content in a `ScrollView`, which collapses a WKWebView
-                    // to zero height.
+                    // Pushed directly, not through `pane(_:)` — a WKWebView
+                    // collapses to zero height inside a form row.
                     NavigationLink {
                         HelpView()
                     } label: {
@@ -229,19 +260,14 @@ struct SettingsView: View {
         }
     }
 
-    /// Every detail pane is the same shape: an existing section's content, scrollable,
-    /// padded and titled. Reusing the section bodies unchanged is what keeps this
-    /// reorganisation from also being a rewrite of every control in it.
+    /// Every detail pane is the same shape: a titled form of the same sections
+    /// the Mac's Settings tabs show.
     private func pane<Content: View>(
         _ title: LocalizedStringKey,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                content()
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(24)
+        Form {
+            content()
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -270,35 +296,24 @@ struct SettingsView: View {
 
     // MARK: - Opening page (iOS)
 
+    @ViewBuilder
     private var openingPageSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        Section {
             // All four choices visible and tappable at once — a `.menu` picker
             // hid them behind a second tap, which was the whole complaint.
-            VStack(spacing: 0) {
+            Picker("Opening Page", selection: $launchPage) {
                 ForEach(LaunchPage.allCases) { page in
-                    Button {
-                        launchPage = page
-                    } label: {
-                        HStack {
-                            Text(page.title)
-                            Spacer()
-                            if launchPage == page {
-                                Image(systemName: "checkmark")
-                                    .foregroundStyle(.tint)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                        .padding(.vertical, 8)
-                    }
-                    .buttonStyle(.plain)
-
-                    if page != LaunchPage.allCases.last {
-                        Divider()
-                    }
+                    Text(page.title).tag(page)
                 }
             }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } footer: {
+            Text("Where Veyrn goes when you open it, every time. Main is the list of Inbox, Scheduled, Logbook and your projects; Last Used leaves you where you were.")
+        }
 
-            if launchPage == .project {
+        if launchPage == .project {
+            Section {
                 // A flat menu, deliberately — a disclosure chevron is
                 // meaningless in a `.menu` Picker, and every project must stay
                 // selectable (this is how someone picks their opening page).
@@ -313,12 +328,8 @@ struct SettingsView: View {
                             .tag(SidebarItem.project(row.project.id).storageKey)
                     }
                 }
-                .labelsHidden()
                 .pickerStyle(.menu)
             }
-
-            Text("Where Veyrn goes when you open it, every time. Main is the list of Inbox, Scheduled, Logbook and your projects; Last Used leaves you where you were.")
-                .font(.caption).foregroundStyle(.secondary)
         }
     }
     #endif
@@ -341,29 +352,15 @@ struct SettingsView: View {
             // the boxed-section look every native Mac Settings window has —
             // a bare `Form` renders almost flush with the window edge.
             Form {
-                Section("Project Order") {
-                    projectOrderSection
-                }
-                Section("Task Order") {
-                    taskOrderSection
-                }
-                Section("Task Font Size") {
-                    fontSizeSection
-                }
-                Section("Quick Add Shortcut") {
-                    quickAddSection
-                }
-                Section("Automatic Reminders") {
-                    autoReminderSection
-                }
+                projectAndTaskOrderSection
+                fontSizeSection
+                quickAddSection
+                autoReminderSection
             }
             .formStyle(.grouped)
             .tabItem { Label("Tasks", systemImage: "checklist") }
 
-            Form {
-                CalendarSettingsView()
-            }
-            .formStyle(.grouped)
+            CalendarSettingsView()
             .tabItem { Label("Calendar", systemImage: "calendar") }
 
             // The hosted Help page, same WebView as iOS's pushed "Help" row.
@@ -373,15 +370,12 @@ struct SettingsView: View {
             // The tab *is* the report-a-bug screen — no launcher button in
             // between, since clicking the tab is already the one step.
             BugReportBody()
-                .padding(24)
                 .tabItem { Label("Support", systemImage: "ladybug") }
         }
         // No padding on the `TabView` itself — that would also pad the tab
         // bar inward, away from the window edge, which no native Mac
         // Settings window does. `.formStyle(.grouped)` gives the Form tabs
-        // their own inset; the Support tab gets an explicit one instead,
-        // since `BugReportBody` is a plain `VStack`, not a `Form`. The Help
-        // tab needs neither — a WKWebView fills its tab pane on its own.
+        // their own inset, and a WKWebView fills the Help tab on its own.
         .frame(width: 520, height: 480)
         .onAppear { reload() }
     }
@@ -390,7 +384,7 @@ struct SettingsView: View {
     // MARK: - Automatic reminders
 
     private var autoReminderSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        Section {
             Picker("Remind me about dated tasks", selection: $autoReminderMode) {
                 Text("Off").tag(VikunjaConfig.AutoReminderMode.off)
                 Text("At the due time").tag(VikunjaConfig.AutoReminderMode.atDueTime)
@@ -399,8 +393,13 @@ struct SettingsView: View {
             if autoReminderMode == .fixedTime {
                 DatePicker("Reminder time", selection: autoReminderTime, displayedComponents: .hourAndMinute)
             }
-            Text("New tasks you add with a due date get a reminder automatically. Typing a time with @, like “@3pm”, sets that task’s reminder instead. Only applies to tasks created in Veyrn on this device.")
-                .font(.caption).foregroundStyle(.secondary)
+        } header: {
+            // On iOS the page is already titled this.
+            #if os(macOS)
+            Text("Automatic Reminders")
+            #endif
+        } footer: {
+            Text("New tasks you add with a due date get a reminder automatically. Typing a time with @, like “@3pm”, sets that task’s reminder instead. Only applies to tasks created in Veyrn on this device.").formNote()
         }
     }
 
@@ -434,7 +433,7 @@ struct SettingsView: View {
     // MARK: - Appearance
 
     private var fontSizeSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        Section {
             Picker("Font Size", selection: $fontSizeOffset) {
                 Text("Small").tag(-1)
                 Text("Medium").tag(0)
@@ -442,9 +441,13 @@ struct SettingsView: View {
                 Text("Extra Large").tag(4)
             }
             .pickerStyle(.segmented)
-
-            Text("Applies to task titles in every list.")
-                .font(.caption).foregroundStyle(.secondary)
+        } header: {
+            // On iOS the page is already titled this.
+            #if os(macOS)
+            Text("Task Font Size")
+            #endif
+        } footer: {
+            Text("Applies to task titles in every list.").formNote()
         }
     }
 
@@ -459,12 +462,14 @@ struct SettingsView: View {
 
     #if os(macOS)
     private var quickAddSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        Section {
             HotkeyRecorderView(keyCode: $hotkeyKeyCode, modifiers: $hotkeyModifiers)
                 .onChange(of: hotkeyKeyCode) { _, _ in saveHotkey() }
                 .onChange(of: hotkeyModifiers) { _, _ in saveHotkey() }
-            Text("Click to record a new global shortcut (default: ⌃Space)")
-                .font(.caption).foregroundStyle(.secondary)
+        } header: {
+            Text("Quick Add Shortcut")
+        } footer: {
+            Text("Click to record a new global shortcut (default: ⌃Space)").formNote()
         }
     }
     #endif
@@ -472,64 +477,55 @@ struct SettingsView: View {
     // MARK: - Help
 
     private var helpSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // Stuck on where to get the API token below? This is the one
-            // piece of Help content onboarding actually needs.
+        Section {
+            // Stuck on where to get the API token? This is the one piece of
+            // Help content onboarding actually needs.
             Button {
                 showHelp = true
             } label: {
                 Label("Help", systemImage: "questionmark.circle")
             }
-            .buttonStyle(.bordered)
 
             Button {
                 showBugReport = true
             } label: {
                 Label("Report a Bug", systemImage: "ladybug")
             }
-            .buttonStyle(.bordered)
-
+        } header: {
+            Text("Help")
+        } footer: {
             // Interpolated, not written out: a fork that changes
             // `BugReportMail.supportAddress` would otherwise still show this
             // project's address to its own users.
-            Text("Sends a report to \(BugReportMail.supportAddress). You choose whether to attach the diagnostic log, and you can read it first.")
-                .font(.caption).foregroundStyle(.secondary)
+            Text("Sends a report to \(BugReportMail.supportAddress). You choose whether to attach the diagnostic log, and you can read it first.").formNote()
         }
     }
 
     // MARK: - Project & task order
 
-    #if os(iOS)
+    @ViewBuilder
     private var projectAndTaskOrderSection: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Project Order").font(.headline)
-                projectOrderSection
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Task Order").font(.headline)
-                taskOrderSection
-            }
-        }
+        projectOrderSection
+        taskOrderSection
     }
-    #endif
 
     private var projectOrderSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        Section {
             Picker("Order projects by", selection: $projectOrder) {
                 ForEach(ProjectOrder.allCases) { order in
                     Text(order.title).tag(order)
                 }
             }
             .pickerStyle(.segmented)
-
-            Text("Server Order matches the order shown on the Vikunja web app and other Vikunja clients. Alphabetical always sorts projects by title.")
-                .font(.caption).foregroundStyle(.secondary)
+        } header: {
+            Text("Project Order")
+        } footer: {
+            Text("Server Order matches the order shown on the Vikunja web app and other Vikunja clients. Alphabetical always sorts projects by title.").formNote()
         }
     }
 
     private var taskOrderSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        Section {
             Picker("Sort tasks by", selection: $sortField) {
                 ForEach(TaskSortField.allCases) { field in
                     Text(field.title).tag(field)
@@ -538,30 +534,28 @@ struct SettingsView: View {
             .pickerStyle(.segmented)
 
             if sortField == .project {
-                Picker("Within each project", selection: $projectTieBreak) {
-                    ForEach(ProjectTieBreak.allCases) { tieBreak in
-                        Text(tieBreak.title).tag(tieBreak)
+                VStack(alignment: .leading, spacing: 6) {
+                    Picker("Within each project", selection: $projectTieBreak) {
+                        ForEach(ProjectTieBreak.allCases) { tieBreak in
+                            Text(tieBreak.title).tag(tieBreak)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    Text("Projects run in alphabetical order; this orders the tasks inside each one.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                .pickerStyle(.segmented)
-                Text("Projects run in alphabetical order; this orders the tasks inside each one.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
 
-            HStack {
-                Text("Tasks with no date")
-                Spacer()
-                Picker("Tasks with no date", selection: $undatedPlacement) {
-                    ForEach(UndatedPlacement.allCases) { placement in
-                        Text(placement.title).tag(placement)
-                    }
+            Picker("Tasks with no date", selection: $undatedPlacement) {
+                ForEach(UndatedPlacement.allCases) { placement in
+                    Text(placement.title).tag(placement)
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
             }
-
-            Text(orderExplanation)
-                .font(.caption).foregroundStyle(.secondary)
+            .pickerStyle(.menu)
+        } header: {
+            Text("Task Order")
+        } footer: {
+            Text(orderExplanation).formNote()
         }
     }
 
@@ -578,70 +572,6 @@ struct SettingsView: View {
             + "Tasks with no due date sit \(undated) the dated ones. The Inbox uses the same order without the day grouping."
     }
 
-    // MARK: - Onboarding form (no accounts yet)
-
-    private var onboardingForm: some View {
-        Group {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Name")
-                    .font(.headline)
-                TextField("e.g. Home", text: $name)
-                    .textFieldStyle(.roundedBorder)
-                    .onChange(of: name) { _, newValue in
-                        if newValue.count > VikunjaConfig.maxAccountNameLength {
-                            name = String(newValue.prefix(VikunjaConfig.maxAccountNameLength))
-                        }
-                    }
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Server")
-                    .font(.headline)
-                Picker("Server", selection: $serverKind) {
-                    Text("Custom server").tag(ServerKind.custom)
-                    Text("Vikunja Cloud").tag(ServerKind.cloud)
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: serverKind) { _, kind in
-                    if kind == .cloud { host = VikunjaConfig.vikunjaCloudHost }
-                }
-
-                if serverKind == .custom {
-                    TextField("https://tasks.example.com", text: $host)
-                        .textFieldStyle(.roundedBorder)
-                        #if os(iOS)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .keyboardType(.URL)
-                        #endif
-                    Text("Your Vikunja server — without /api/v1")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("API Token")
-                    .font(.headline)
-                SecureField("tk_…", text: $token)
-                    .textFieldStyle(.roundedBorder)
-                    #if os(iOS)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    #endif
-                Text("Vikunja → Profile → Settings → API Tokens")
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("Recommended: set a long expiration (1 year or more) and grant all permissions.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            if let errorMessage {
-                Text(errorMessage)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
-        }
-    }
-
     // MARK: - Helpers
 
     private var canSaveOnboarding: Bool {
@@ -653,17 +583,16 @@ struct SettingsView: View {
     // MARK: - Demo mode
 
     private var demoSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("No server yet?")
-                .font(.headline)
+        Section {
             Button {
                 startDemo()
             } label: {
                 Label("Try the Demo", systemImage: "play.circle")
             }
-            .buttonStyle(.bordered)
-            Text("Explore Veyrn with sample tasks. They stay on this device, and you can delete the demo in Settings at any time.")
-                .font(.caption).foregroundStyle(.secondary)
+        } header: {
+            Text("No server yet?")
+        } footer: {
+            Text("Explore Veyrn with sample tasks. They stay on this device, and you can delete the demo in Settings at any time.").formNote()
         }
     }
 

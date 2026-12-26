@@ -20,7 +20,11 @@ private struct LegacyAccountWithToken: Codable {
 }
 
 enum VikunjaConfig {
+    #if DEBUG
+    static let appGroupSuite = ScreenshotMode.isActive ? ScreenshotMode.suite : "group.net.angstreich.VikunjaWidgetApp"
+    #else
     static let appGroupSuite = "group.net.angstreich.VikunjaWidgetApp"
+    #endif
     static let vikunjaCloudHost = "https://app.vikunja.cloud"
     static let maxAccounts = 5
     static let maxAccountNameLength = 32
@@ -83,6 +87,9 @@ enum VikunjaConfig {
     }
 
     static var apiToken: String {
+        #if DEBUG
+        if ScreenshotMode.isActive { return DemoServer.token }
+        #endif
         ensureMigrated()
         #if os(watchOS)
         let id = watchTokenAccountId

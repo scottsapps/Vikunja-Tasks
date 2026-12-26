@@ -88,11 +88,11 @@ The build number lives in `project.yml` (`CURRENT_PROJECT_VERSION`, under `setti
 The app uses [TelemetryDeck](https://telemetrydeck.com) for opt-out analytics (on by default, user-toggled in Settings). Two values in `VikunjaWidgetApp/VeyrnTelemetry.swift` are specific to this project:
 
 ```swift
-TelemetryDeck.Config(appID: "YOUR-APP-ID-HERE")
-config.defaultParameters = { ["namespace": "your.namespace"] }
+private static let appID = "YOUR-APP-ID-HERE"
+private static let namespace = "your.namespace"
 ```
 
-You can create a free TelemetryDeck account and get an App ID at [telemetrydeck.com](https://telemetrydeck.com). Alternatively, remove the `TelemetryDeck` package from `project.yml` and delete `VeyrnTelemetry.swift` and its call sites to ship without analytics entirely.
+You can create a free TelemetryDeck account and get an App ID and your organization's namespace at [telemetrydeck.com](https://telemetrydeck.com). The namespace is part of the upload address, so a wrong one loses every signal without an error. Alternatively, remove the `TelemetryDeck` package from `project.yml` and delete `VeyrnTelemetry.swift` and its call sites to ship without analytics entirely.
 
 ### 5. Generate the Xcode project
 

@@ -53,7 +53,13 @@ struct EventRow: View {
     /// Re-evaluated whenever the row is rebuilt — which the Scheduled view does on
     /// appear, on scene-active and on `.EKEventStoreChanged`. Good enough for a list
     /// you return to; nothing here needs to tick second by second.
-    private var now: Date { Date() }
+    private var now: Date {
+        #if DEBUG
+        // The pictures say 9:41, whatever time they are taken.
+        if ScreenshotMode.isActive { return Calendar.current.startOfDay(for: Date()) }
+        #endif
+        return Date()
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {

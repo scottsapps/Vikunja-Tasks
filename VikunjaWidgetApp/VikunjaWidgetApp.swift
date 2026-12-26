@@ -181,6 +181,9 @@ struct VikunjaWidgetAppEntry: App {
             AppRoot(store: store)
                 #if os(macOS)
                 .onAppear {
+                    #if DEBUG
+                    if ScreenshotMode.isActive { return }
+                    #endif
                     panelController.setup(store: store)
                 }
                 // Without this, every `vikunja://` URL that arrives while Veyrn is

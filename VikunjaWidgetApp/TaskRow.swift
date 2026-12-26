@@ -32,7 +32,12 @@ struct TaskRow: View {
         .background(rowBackground)
         .cornerRadius(6)
         #if os(macOS)
-        .onHover { isHovered = $0 }
+        .onHover {
+            #if DEBUG
+            if ScreenshotMode.isActive { return }
+            #endif
+            isHovered = $0
+        }
         #endif
         .onAppear { isCompleting = false }
     }

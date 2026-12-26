@@ -117,6 +117,15 @@ struct NoteFormattingTests {
     func unsupported(html: String, kind: RichTextUtils.UnsupportedContent) {
         #expect(RichTextUtils.unsupportedContent(in: html) == [kind])
     }
+
+    @Test("lists open with one marker each and save back unchanged")
+    @MainActor func listMarkers() {
+        let html = "<ul>\n<li>One\n<ul>\n<li>Inner</li>\n</ul></li>\n</ul>\n<ol>\n<li>First</li>\n<li>Second</li>\n</ol>"
+        let notes = RichTextUtils.attributedString(from: html)
+        // The text view draws the markers; any in the text would show twice.
+        #expect(notes.string == "One\nInner\nFirst\nSecond\n")
+        #expect(RichTextUtils.html(from: notes) == html)
+    }
 }
 
 @Suite("Bulk labels")

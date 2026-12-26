@@ -23,31 +23,35 @@ struct BulkImportSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            headerRow
-
-            if let err = parseError {
-                Text(err)
-                    .font(.callout)
-                    .foregroundStyle(.red)
-                    .padding(.vertical, 4)
+        NavigationStack {
+            Form {
+                fileSection
+                if let spec {
+                    previewSections(spec)
+                } else {
+                    formatSection
+                }
             }
-
-            if let spec {
-                previewContent(spec)
-            } else if parseError == nil {
-                dropZone
-            }
-
-            Spacer(minLength: 0)
-            bottomBar
+            .formStyle(.grouped)
+            .navigationTitle("Bulk Import")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar { toolbarContent }
         }
-        .padding(24)
-        // Fill the sheet window fully so the entire area is a valid drop target,
-        // including the Spacer region (which has no renderable surface on its own).
-        .frame(minWidth: 420, maxWidth: .infinity, minHeight: 480, maxHeight: .infinity,
-               alignment: .topLeading)
-        .contentShape(Rectangle())  // makes empty space hit-testable for drops
+        #if os(macOS)
+        .frame(minWidth: 440, minHeight: 480)
+        #endif
+        // On the whole sheet, so a file can be dropped anywhere on it.
+        .overlay {
+            if isDragTargeted {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6]))
+                    .padding(6)
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.easeInOut(duration: 0.15), value: isDragTargeted)
         .onDrop(of: [UTType.fileURL, UTType.plainText], isTargeted: $isDragTargeted) { providers in
             handleDrop(providers)
         }
@@ -67,159 +71,130 @@ struct BulkImportSheet: View {
 
     // MARK: - Sub-views
 
-    private var headerRow: some View {
-        HStack {
-            Text("Bulk Import Tasks")
-                .font(.title3)
-                .fontWeight(.semibold)
-            Spacer()
-            Button {
-                pickFile()
-            } label: {
-                Label(spec == nil ? "Choose File" : "Choose Different File",
-                      systemImage: "doc.badge.plus")
-                    .font(.callout)
+    /// Dragging in a file makes sense with room for a second window.
+    private var suggestsDragAndDrop: Bool {
+        #if os(macOS)
+        true
+        #else
+        UIDevice.current.userInterfaceIdiom == .pad
+        #endif
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        if case .done = phase {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
             }
-            .buttonStyle(.bordered)
-            .disabled(phase == .importing)
+        } else {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { dismiss() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                if phase == .importing {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("Import") {
+                        guard let spec else { return }
+                        Task { await importTasks(spec) }
+                    }
+                    .disabled(spec.map { resolvedProject(for: $0) == nil } ?? true)
+                }
+            }
         }
     }
 
-    /// Instruction area that doubles as a visible drop-zone highlight target.
-    private var dropZone: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Expected file format:")
-                .font(.subheadline)
-                .fontWeight(.medium)
-            Text("""
+    @ViewBuilder
+    private var fileSection: some View {
+        if case .done(let count) = phase {
+            Section {
+                Label {
+                    Text("^[\(count) task](inflect: true) queued for creation.")
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                }
+            }
+        } else {
+            Section {
+                Button {
+                    pickFile()
+                } label: {
+                    Label(spec == nil ? "Choose File" : "Choose Different File",
+                          systemImage: "doc.badge.plus")
+                }
+                .disabled(phase == .importing)
+            } footer: {
+                if let parseError {
+                    Text(parseError).formNote().foregroundStyle(.red)
+                } else if spec == nil, suggestsDragAndDrop {
+                    Text("Or drag a file here.").formNote()
+                }
+            }
+        }
+    }
+
+    private var formatSection: some View {
+        Section {
+            Text(verbatim: """
                 Work
                 urgent, feature
                 2024-04-01 Fix the login bug
                 2024-04-03 Write release notes
                 """)
-                .font(.system(.caption, design: .monospaced))
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.secondary.opacity(0.1))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-            Text("Line 1: project name  ·  Line 2: comma-separated labels (leave blank if none)  ·  Remaining lines: yyyy-mm-dd followed by task title")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            HStack {
-                Spacer()
-                Label("or drag & drop a file anywhere in this window", systemImage: "arrow.up.to.line")
-                    .font(.caption)
-                    .foregroundStyle(isDragTargeted ? Color.accentColor : .secondary)
-                Spacer()
+                .font(.system(.callout, design: .monospaced))
+        } header: {
+            Text("File Format")
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Line 1: the project's name").formNote()
+                Text("Line 2: labels separated by commas, or a blank line").formNote()
+                Text("Every other line: a due date (yyyy-mm-dd), then the task's title").formNote()
             }
-            .padding(.top, 4)
         }
-        .padding(isDragTargeted ? 12 : 0)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(
-                    isDragTargeted ? Color.accentColor : Color.clear,
-                    style: StrokeStyle(lineWidth: 2, dash: [6])
-                )
-        )
-        .animation(.easeInOut(duration: 0.15), value: isDragTargeted)
     }
 
     @ViewBuilder
-    private func previewContent(_ spec: BulkImportSpec) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func previewSections(_ spec: BulkImportSpec) -> some View {
+        let isBlocked = resolvedProject(for: spec) == nil
+        Section {
             LabeledContent("Project") {
                 HStack(spacing: 4) {
                     Text(spec.projectName)
-                    if resolvedProject(for: spec) == nil {
+                    if isBlocked {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(.orange)
                             .font(.caption)
                     }
                 }
             }
-
             if !spec.labelTitles.isEmpty {
                 LabeledContent("Labels") {
                     Text(spec.labelTitles.joined(separator: ", "))
                 }
             }
-
-            LabeledContent("Tasks") {
-                Text("\(spec.tasks.count)")
-            }
-        }
-        .font(.subheadline)
-
-        Divider()
-
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 6) {
-                ForEach(spec.tasks) { task in
-                    HStack(spacing: 10) {
-                        Text(task.dueDate.formatted(.dateTime.month(.abbreviated).day().year()))
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 80, alignment: .leading)
-                        Text(task.title)
-                            .font(.subheadline)
-                    }
-                }
-            }
-            .padding(.vertical, 4)
-        }
-        .frame(maxHeight: 260)
-
-        if !spec.skippedLines.isEmpty {
-            HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
-                    .font(.caption)
-                Text("\(spec.skippedLines.count) line(s) could not be parsed and will be skipped.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+        } footer: {
+            // Said outright: it is why Import is unavailable.
+            if isBlocked { importBlockedReason(for: spec).formNote() }
         }
 
-        if case .done(let count) = phase {
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-                Text("\(count) task(s) queued for creation.")
-                    .font(.callout)
-            }
-        }
-    }
-
-    private var bottomBar: some View {
-        HStack {
-            if case .done = phase {
-                Button("Close") { dismiss() }
-                    .buttonStyle(.bordered)
-            } else {
-                Button("Cancel") { dismiss() }
-                    .buttonStyle(.bordered)
-                    .keyboardShortcut(.escape, modifiers: [])
-            }
-
-            Spacer()
-
-            if let spec, phase == .idle {
-                Button {
-                    Task { await importTasks(spec) }
+        Section {
+            ForEach(spec.tasks) { task in
+                LabeledContent {
+                    Text(task.dueDate.formatted(.dateTime.month(.abbreviated).day().year()))
+                        .fixedSize()
                 } label: {
-                    Label("Import \(spec.tasks.count) Task\(spec.tasks.count == 1 ? "" : "s")",
-                          systemImage: "arrow.down.doc")
+                    Text(task.title)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(resolvedProject(for: spec) == nil)
-                .help(importBlockedReason(for: spec))
             }
-
-            if phase == .importing {
-                ProgressView()
-                    .controlSize(.small)
+        } header: {
+            Text("^[\(spec.tasks.count) Task](inflect: true)")
+        } footer: {
+            if !spec.skippedLines.isEmpty {
+                Label {
+                    Text("^[\(spec.skippedLines.count) line](inflect: true) couldn't be read and will be skipped.").formNote()
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                }
             }
         }
     }

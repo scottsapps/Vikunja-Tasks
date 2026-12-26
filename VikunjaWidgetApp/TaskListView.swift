@@ -78,6 +78,7 @@ struct TaskListView: View {
                     .zIndex(10)
             }
         }
+        .screenshotStage(tasks: tasks, editingTask: $editingTask, selection: selection)
         .animation(.easeInOut(duration: 0.25), value: store.pendingUndo.isEmpty)
         .animation(.easeInOut(duration: 0.25), value: store.pendingDelete.isEmpty)
         .safeAreaInset(edge: .bottom, spacing: 0) {

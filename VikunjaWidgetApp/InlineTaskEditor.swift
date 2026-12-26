@@ -178,7 +178,7 @@ struct InlineTaskEditor: View {
             RepeatPickerSheet(repeatAfter: $repeatAfter, repeatMode: $repeatMode)
         }
         .sheet(isPresented: $showLabelPicker) {
-            labelPickerSheet
+            LabelPickerSheet(store: store, selection: $selectedLabelIds)
         }
         .sheet(isPresented: Binding(
             get: { editingSubtask != nil },
@@ -636,7 +636,8 @@ struct InlineTaskEditor: View {
                         Circle().stroke(mutedText, lineWidth: 1.5).frame(width: 21, height: 21)
                         Image(systemName: "plus").font(.system(size: 10, weight: .bold)).foregroundStyle(mutedText)
                     }
-                    TextField("Add subtask…", text: $newSubtaskTitle)
+                    TextField("Add subtask…", text: $newSubtaskTitle, prompt: Text("Add subtask…").asPrompt)
+                        .textFieldStyle(.plain)
                         .font(.system(size: 15))
                         .foregroundStyle(mutedText)
                         .onSubmit { Task { await addSubtask() } }
@@ -713,50 +714,6 @@ struct InlineTaskEditor: View {
     }
 
     // MARK: - Label picker sheet
-
-    private var labelPickerSheet: some View {
-        NavigationStack {
-            List {
-                ForEach(store.labels.sorted { $0.title.localizedCompare($1.title) == .orderedAscending }) { label in
-                    Button {
-                        if selectedLabelIds.contains(label.id) {
-                            selectedLabelIds.remove(label.id)
-                        } else {
-                            selectedLabelIds.insert(label.id)
-                        }
-                    } label: {
-                        HStack {
-                            let isSelected = selectedLabelIds.contains(label.id)
-                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(isSelected ? Color.accentColor : .secondary)
-                            Text(label.title).foregroundStyle(.primary)
-                            Spacer()
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-                if store.labels.isEmpty {
-                    Text("No labels yet").foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("Labels")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { showLabelPicker = false }.fontWeight(.semibold)
-                }
-            }
-        }
-        #if os(macOS)
-        // A `NavigationStack { List }` in a macOS sheet has no intrinsic height to
-        // speak of: the sheet collapses to its chrome, so neither the labels nor the
-        // "No labels yet" line is visible and the picker looks broken rather than
-        // empty. iOS sizes sheets itself, which is why only the Mac showed it.
-        .frame(minWidth: 320, idealWidth: 360, minHeight: 380, idealHeight: 440)
-        #endif
-    }
 
     // MARK: - Chip label helpers
 
@@ -1087,6 +1044,7 @@ struct RepeatPickerSheet: View {
                     }
                 }
             }
+            .formStyle(.grouped)
             .navigationTitle("Repeat")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -1098,6 +1056,9 @@ struct RepeatPickerSheet: View {
                 }
             }
         }
+        #if os(macOS)
+        .frame(minWidth: 380, minHeight: 320)
+        #endif
         .onAppear { loadFromBindings() }
     }
 

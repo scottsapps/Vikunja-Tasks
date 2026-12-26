@@ -98,6 +98,13 @@ final class CalendarEventLoader {
     }
 
     func load() async {
+        #if DEBUG
+        if let events = ScreenshotStage.events {
+            let sections = DayGrouping.sections(for: events, in: .current)
+            eventsByDay = Dictionary(uniqueKeysWithValues: sections.map { ($0.day, $0.items) })
+            return
+        }
+        #endif
         // Both switches: the feature on, *and* the user wanting events in this list.
         // The widget only needs the first.
         guard CalendarPreferences.isEnabled, CalendarPreferences.showsInScheduled else {

@@ -34,6 +34,9 @@ enum ReminderScheduler {
     }
 
     static func requestPermission() async -> Bool {
+        #if DEBUG
+        if ScreenshotMode.isActive { return false }
+        #endif
         let center = UNUserNotificationCenter.current()
         let settings = await center.notificationSettings()
         guard settings.authorizationStatus == .notDetermined else {

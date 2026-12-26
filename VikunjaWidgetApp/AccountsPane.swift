@@ -22,7 +22,7 @@ struct AccountsPane: View {
     #endif
 
     var body: some View {
-        List {
+        Form {
             Section {
                 ForEach(accounts) { account in
                     row(for: account)
@@ -56,6 +56,7 @@ struct AccountsPane: View {
             }
             #endif
         }
+        .formStyle(.grouped)
         #if os(iOS)
         // On macOS this is a Settings tab, whose label already says
         // "Accounts" — a `navigationTitle` there would just rename the whole

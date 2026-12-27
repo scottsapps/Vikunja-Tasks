@@ -15,7 +15,7 @@ Beta Builds Available on [TestFlight](https://testflight.apple.com/join/q8GhTkFz
 ## Features
 
 - **Full task management** — create, edit, complete, and reopen tasks
-- **Subtasks** — inline checklist with progress badge, add subtasks directly from the task editor
+- **Subtasks** — inline checklist with progress badge, add and check them off in the task editor, online or offline
 - **Inbox, Scheduled, Logbook, and Projects** sidebar, similar to Things 3
 - **Nested projects** — sub-projects render indented under their parent with an expand/collapse chevron, in the sidebar and the iPhone project list; a collapsed parent rolls up its children's task counts. Expansion is remembered per account
 - **Project and label colors** — hex color tinting throughout the UI for projects and label chips
@@ -30,7 +30,7 @@ Beta Builds Available on [TestFlight](https://testflight.apple.com/join/q8GhTkFz
 - **Select several tasks** — reschedule, move, label, complete, or delete them together
 - **Undo and Recently Deleted** — take back a delete for a few seconds, or restore from Vikunja's trash on instances 2.8 or later
 - **Saved filters** — filters made in Vikunja's web UI appear in the sidebar (read-only)
-- **Demo mode** — try the app with sample tasks, no server needed
+- **Demo mode** — try the app with sample tasks and a few tips, no server needed
 - **Rich text notes** — Vikunja's HTML task descriptions, with bold/italic/links/bullets
 - **Offline mode** — an outbox queues changes and drains when you're back online; a tappable "pending" pill opens a Pending Changes sheet to see why a change is stuck, retry it, or discard it
 - **Cross-device refresh** — a CloudKit change beacon nudges your other devices to refresh after an edit
@@ -52,7 +52,7 @@ Beta Builds Available on [TestFlight](https://testflight.apple.com/join/q8GhTkFz
 - A running [Vikunja](https://vikunja.io) instance — self-hosted or Vikunja Cloud
 - A Vikunja API token (Settings → API Tokens in your Vikunja web UI)
 - An Apple Developer account (paid, for signing), with **CloudKit** and **Push Notifications** enabled on the App ID — the app uses a CloudKit change beacon (see step 3)
-- Xcode 26+ (developed against 26.6)
+- Xcode 26+ (developed against 27.2)
 - [xcodegen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
 
 ## Getting Started
@@ -114,10 +114,14 @@ Select the `VikunjaWidgetApp` scheme for macOS, `VikunjaWidgetAppIOS` for iOS, o
 
 ### 7. Configure the app
 
-On first launch, go to Settings and enter:
+On first launch, the welcome screen asks for:
 - A name for the account
-- Your Vikunja instance URL (e.g. `https://tasks.example.com`) or Vikunja Cloud
+- Your server: the address you use to open Vikunja in a browser (e.g. `https://tasks.example.com`), or Vikunja Cloud. Veyrn adds a missing `https://` (or `http://` for a home-network address) and drops endings like `/api/v1`
 - Your Vikunja API token
+
+Or choose **Try the Demo** to look around with sample tasks and no server. Add more accounts later in Settings → Accounts.
+
+Plain `http://` works only for home-network addresses (private IPs and `.local` names). The system blocks it for public ones, so a public server needs HTTPS.
 
 ## Forking: identifiers you must change
 
@@ -133,7 +137,7 @@ grep -rn "net\.angstreich" --include="*.swift" --include="*.plist" . project.yml
 |---|---|
 | Bundle ID prefix | `project.yml` — `bundleIdPrefix`, plus the eight explicit `PRODUCT_BUNDLE_IDENTIFIER` lines |
 | Bundle IDs in plists | `VikunjaWidgetApp/Info.plist`, `VikunjaWidgetApp/InfoIOS.plist` (`CFBundleIdentifier`) |
-| **App Group** | `Makefile` (written into all eight entitlements files), `VikunjaCore/VikunjaConfig.swift` (`appGroupSuite`), `VikunjaCore/WidgetCache.swift` (`suiteName`) |
+| **App Group** | `Makefile` (written into all eight entitlements files), `VikunjaCore/VikunjaConfig.swift` (`appGroupSuite`) |
 | **Keychain access group** | `Makefile` (all eight entitlements) |
 | **Keychain service** | `VikunjaCore/TokenStore.swift` (`service`) |
 | iCloud container id | `Makefile` (`com.apple.developer.icloud-container-identifiers`, written into the two app entitlements) — `iCloud.net.angstreich.VikunjaWidgetApp`; must also exist as a CloudKit container on your account |
@@ -155,7 +159,7 @@ VikunjaWidgetApp/            App target sources (macOS + iOS, platform-condition
 VeyrnShare/                  Share extension sources (shared by macOS and iOS share targets)
 VikunjaWidgetExtension/      Widget extension sources (shared by macOS and iOS widget targets)
 VeyrnCalendar/               Shared calendar code — EventKit source, day grouping/pagination, widget layout views (macOS + iOS only; never Watch)
-VeyrnCalendarTests/          Unit tests for VeyrnCalendar (pagination, day grouping, calendar selection, models)
+VeyrnCalendarTests/          Unit tests — the calendar code, plus offline merging, server addresses, and other task features
 VikunjaWidgetWatch/          Apple Watch app (standalone; online-only)
 VikunjaWidgetWatchExtension/ Watch widget extension (Smart Stack + face complications)
 project.yml                  XcodeGen project definition
@@ -177,6 +181,8 @@ The Watch targets compile only a **subset** of `VikunjaCore`, listed explicitly 
 | `VikunjaCore/SpokenTaskParser.swift` | Spoken-sentence front end for the parser — pulls project, tags, and priority out of plain words ("in project X", "tag it Y", "high priority") in any order |
 | `VikunjaCore/Outbox.swift` | Persistent offline operation queue (per account) |
 | `VikunjaCore/TaskMerger.swift` | Reconciles server state with pending outbox ops |
+| `VikunjaCore/DemoServer.swift` | On-device stand-in for a Vikunja server, used by demo mode; the demo never touches the network |
+| `VikunjaCore/ShareInbox.swift` | Hands items from the share extension to the app |
 | `VikunjaCore/DiagnosticLog.swift` | Rolling on-device log; App Group storage, one file per process kind |
 | `VikunjaWidgetApp/TaskStore.swift` | Observable view-model; owns refresh, create, complete, undo, account switching |
 | `VikunjaWidgetApp/AppRoot.swift` | Root view; NavigationSplitView (Mac/iPad) or NavigationStack (iPhone) |
@@ -224,7 +230,7 @@ An unsigned build gets **no entitlements**, so it's a compile check only, not a 
 
 ## Running Tests
 
-`VeyrnCalendarTests` (macOS) is the repo's only test target — unit tests for the calendar widget's pagination, day grouping, calendar selection, and models:
+`VeyrnCalendarTests` (macOS) is the repo's only test target — unit tests for the calendar code (pagination, day grouping, duplicate events, calendar selection) and for task features such as offline merging and server addresses:
 
 ```bash
 xcodebuild test -project VikunjaWidget.xcodeproj -scheme VikunjaWidgetApp \

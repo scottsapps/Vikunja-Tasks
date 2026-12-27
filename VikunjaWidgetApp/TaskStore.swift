@@ -701,6 +701,7 @@ final class TaskStore {
     }
 
     private func resetPerAccountState(accountId: UUID?) {
+        landedPlaceholders = [:]
         undoneTasks = []
         doneTasks = []
         projects = []
@@ -929,6 +930,62 @@ final class TaskStore {
         }
         Task { await drainOutbox() }
         return parent.opId
+    }
+
+    // MARK: - Subtasks of an existing task (the editor's card)
+
+    /// The subtasks of `task` with queued changes applied. `cached` answers
+    /// from what's already loaded; otherwise the server is asked first, and
+    /// nil means it couldn't be reached.
+    func subtasks(of task: VikunjaTask, cached: Bool) async -> [VikunjaTask]? {
+        let id = landedPlaceholders[task.id] ?? task.id
+        var base: VikunjaTask?
+        if cached || id < 0 {
+            base = lastServerUndone.first { $0.id == id } ?? (id > 0 ? task : nil)
+        } else {
+            base = try? await VikunjaAPI.fetchTask(id: id)
+            if base == nil { return nil }
+        }
+        let merged = TaskMerger.merge(serverTasks: base.map { [$0] } ?? [], ops: outbox.ops,
+                                      labelDirectory: labelDirectory)
+        return (merged.first { $0.id == id } ?? base ?? task).subtasks.map { sub in
+            // Checked off from its own editor, still inside the undo window.
+            guard pendingUndo[sub.id] != nil else { return sub }
+            var sub = sub
+            sub.done = true
+            return sub
+        }
+    }
+
+    /// Queues a new subtask of `parent`. Returns its row, or nil when the
+    /// project is read-only and nothing was queued.
+    func addSubtask(to parent: VikunjaTask, title: String) -> VikunjaTask? {
+        guard !refuseIfReadOnly(projectId: parent.projectId, action: "create") else { return nil }
+        let parentRef = ref(for: parent.id)
+        let child = enqueueCreate(payload: CreatePayload(
+            title: title, projectId: parent.projectId, description: nil, dueDate: nil, priority: nil,
+            labels: [], reminders: [], repeatAfter: nil, repeatMode: nil
+        ))
+        outbox.append(PendingOp(
+            id: UUID(), timestamp: Date(), ref: parentRef,
+            kind: .relation(parentRef: parentRef, childRef: child.ref, kind: "subtask", add: true)
+        ))
+        rebuildMergedTasks()
+        VeyrnTelemetry.signal("SubtaskAdded", parameters: ["source": "app"])
+        Task { await drainOutbox() }
+        guard let id = localId(for: child.ref) else { return nil }
+        return undoneTasks.first { $0.id == id }
+    }
+
+    /// Checks a subtask off or on from its parent's card. No undo window: the
+    /// row stays on screen, so tapping it again is the undo.
+    func setSubtask(_ subtask: VikunjaTask, done: Bool) async {
+        if done {
+            guard !refuseIfReadOnly(projectId: subtask.projectId, action: "complete") else { return }
+            await commitCompletion(task: subtask)
+        } else {
+            await reopen(task: subtask)
+        }
     }
 
     // MARK: - Project management
@@ -1194,6 +1251,7 @@ final class TaskStore {
             kind: .complete
         )
         outbox.append(op)
+        rebuildMergedTasks()
         await ReminderScheduler.cancel(taskId: task.id, reason: "completed")
         WidgetCenter.shared.reloadAllTimelines()
         await drainOutbox()
@@ -1212,6 +1270,7 @@ final class TaskStore {
             kind: .reopen
         )
         outbox.append(op)
+        rebuildMergedTasks()
         WidgetCenter.shared.reloadAllTimelines()
         await drainOutbox()
     }
@@ -1455,7 +1514,7 @@ final class TaskStore {
 
             do {
                 switch op.kind {
-                case .create(let payload, _):
+                case .create(let payload, let placeholderId):
                     let created = try await VikunjaAPI.createTask(
                         projectId: payload.projectId,
                         title: payload.title,
@@ -1470,6 +1529,7 @@ final class TaskStore {
                     )
                     if case .client(let uuid) = op.ref {
                         outbox.remap(client: uuid, toServer: created.id)
+                        landedPlaceholders[placeholderId] = created.id
                     }
                     DiagnosticLog.info("op create task \(created.id) → ok")
                 case .update(let update):
@@ -1900,6 +1960,9 @@ final class TaskStore {
         for (offset, op) in run.enumerated() {
             if offset < created.count, case .client(let uuid) = op.ref {
                 outbox.remap(client: uuid, toServer: created[offset].id)
+                if case .create(_, let placeholderId) = op.kind {
+                    landedPlaceholders[placeholderId] = created[offset].id
+                }
             }
             outbox.remove(id: op.id)
         }
@@ -2020,8 +2083,14 @@ final class TaskStore {
 
     // MARK: - Private helpers
 
+    /// Placeholder id → server id for tasks created offline that have since
+    /// been sent. An editor opened on the placeholder still holds the old id,
+    /// and a change addressed to it would be dropped as "task gone".
+    private var landedPlaceholders: [Int: Int] = [:]
+
     /// Returns the TaskRef for a given task id (negative = offline placeholder).
     private func ref(for taskId: Int) -> TaskRef {
+        if let landed = landedPlaceholders[taskId] { return .server(landed) }
         if taskId < 0, let uuid = outbox.clientId(forPlaceholder: taskId) {
             return .client(uuid)
         }

@@ -77,7 +77,8 @@ struct InlineTaskEditor: View {
     // Subtask state
     @State private var loadedSubtasks: [VikunjaTask]? = nil
     @State private var newSubtaskTitle = ""
-    @State private var isAddingSubtask = false
+    /// Counts taps and adds, so a fetch that started earlier can be ignored.
+    @State private var subtaskEdits = 0
     @State private var editingSubtask: VikunjaTask? = nil
 
     init(task: VikunjaTask, onDelete: (() -> Void)? = nil, onDismiss: @escaping () -> Void) {
@@ -640,10 +641,7 @@ struct InlineTaskEditor: View {
                         .textFieldStyle(.plain)
                         .font(.system(size: 15))
                         .foregroundStyle(mutedText)
-                        .onSubmit { Task { await addSubtask() } }
-                    if isAddingSubtask {
-                        ProgressView().controlSize(.mini)
-                    }
+                        .onSubmit { addSubtask() }
                 }
                 .padding(.top, 6)
             }
@@ -760,56 +758,33 @@ struct InlineTaskEditor: View {
     // MARK: - Subtask actions
 
     private func loadSubtasks() async {
+        // What's already loaded first, so the card doesn't wait on a slow or
+        // missing connection.
+        if loadedSubtasks == nil { loadedSubtasks = await store.subtasks(of: task, cached: true) }
         DiagnosticLog.breadcrumb("editor.subtaskFetch")
         let subtaskStart = Date()
-        if task.id > 0, let full = try? await VikunjaAPI.fetchTask(id: task.id) {
-            loadedSubtasks = full.subtasks
-        } else {
-            loadedSubtasks = task.subtasks.isEmpty ? [] : task.subtasks
-        }
+        let edits = subtaskEdits
+        let fetched = await store.subtasks(of: task, cached: false)
+        // An answer requested before the latest tap would undo it on screen.
+        if let fetched, edits == subtaskEdits { loadedSubtasks = fetched }
         let subtaskElapsed = Date().timeIntervalSince(subtaskStart)
         DiagnosticLog.info("subtask fetch task \(task.id) → \(loadedSubtasks?.count ?? 0) subtasks, \(String(format: "%.1f", subtaskElapsed)) s")
         DiagnosticLog.breadcrumb("idle")
     }
 
     private func completeSubtask(_ subtask: VikunjaTask) {
-        if var list = loadedSubtasks, let idx = list.firstIndex(where: { $0.id == subtask.id }) {
-            list[idx].done.toggle()
-            loadedSubtasks = list
-        }
-        Task {
-            do {
-                if subtask.done {
-                    try await VikunjaAPI.reopenTask(id: subtask.id)
-                } else {
-                    try await VikunjaAPI.completeTask(id: subtask.id)
-                    VeyrnTelemetry.signal("TaskCompleted", parameters: ["source": "app"])
-                }
-            } catch {
-                // revert the optimistic flip
-                if var list = loadedSubtasks,
-                   let idx = list.firstIndex(where: { $0.id == subtask.id }) {
-                    list[idx].done = subtask.done
-                    loadedSubtasks = list
-                }
-            }
-        }
+        guard let idx = loadedSubtasks?.firstIndex(where: { $0.id == subtask.id }) else { return }
+        subtaskEdits += 1
+        loadedSubtasks?[idx].done.toggle()
+        Task { await store.setSubtask(subtask, done: !subtask.done) }
     }
 
-    private func addSubtask() async {
+    private func addSubtask() {
         let t = newSubtaskTitle.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty, task.id > 0 else { return }
-        isAddingSubtask = true
+        guard !t.isEmpty, let added = store.addSubtask(to: task, title: t) else { return }
+        subtaskEdits += 1
         newSubtaskTitle = ""
-        do {
-            let newTask = try await VikunjaAPI.createTask(projectId: task.projectId, title: t)
-            try await VikunjaAPI.addRelation(taskId: task.id, otherTaskId: newTask.id, kind: "subtask")
-            loadedSubtasks = (loadedSubtasks ?? []) + [newTask]
-            VeyrnTelemetry.signal("SubtaskAdded", parameters: ["source": "app"])
-        } catch {
-            newSubtaskTitle = t
-        }
-        isAddingSubtask = false
+        loadedSubtasks = (loadedSubtasks ?? []) + [added]
     }
 
     // MARK: - Save

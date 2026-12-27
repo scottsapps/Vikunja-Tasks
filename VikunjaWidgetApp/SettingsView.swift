@@ -17,6 +17,9 @@ struct SettingsView: View {
     @State private var host = ""
     @State private var token = ""
     @State private var errorMessage: String?
+    /// The new account is saved and its first refresh is running. Without this
+    /// a second tap on Get Started reported its own account as a duplicate.
+    @State private var isConnecting = false
 
     #if os(iOS)
     // macOS's configured settings is a real `Settings` scene, not a sheet —
@@ -85,11 +88,15 @@ struct SettingsView: View {
 
             // Outside the form, so it stays in reach above the keyboard.
             Divider()
-            HStack {
+            HStack(spacing: 10) {
                 Spacer()
+                if isConnecting {
+                    ProgressView().controlSize(.small)
+                    Text("Connecting…").foregroundStyle(.secondary)
+                }
                 Button("Get Started") { getStarted() }
                     .buttonStyle(.borderedProminent)
-                    .disabled(!canSaveOnboarding)
+                    .disabled(!canSaveOnboarding || isConnecting)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -131,8 +138,11 @@ struct SettingsView: View {
 
             AccountFormSections(name: $name, serverKind: $serverKind, host: $host, token: $token,
                                 errorMessage: errorMessage)
+                .disabled(isConnecting)
 
             demoSection
+                .disabled(isConnecting)
+                .opacity(isConnecting ? 0.4 : 1)
 
             // Kept in both layouts, so someone who cannot sign in still has a
             // way to report why.
@@ -604,6 +614,8 @@ struct SettingsView: View {
         )
         DemoServer.reset()
         errorMessage = nil
+        // Before the account exists: nothing the demo itself does is counted.
+        VeyrnTelemetry.signal("Demo.started")
         guard (try? VikunjaConfig.addAccount(account, token: DemoServer.token)) != nil else { return }
         WidgetCenter.shared.reloadAllTimelines()
         Task {
@@ -615,9 +627,7 @@ struct SettingsView: View {
 
     private func getStarted() {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedHost = host
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let trimmedHost = VikunjaConfig.normalizedHost(host)
         let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let account = VeyrnAccount(id: UUID(), name: trimmedName, host: trimmedHost)
@@ -636,9 +646,12 @@ struct SettingsView: View {
             "serverKind": serverKind == .cloud ? "cloud" : "custom",
         ])
 
+        host = trimmedHost
+        isConnecting = true
         WidgetCenter.shared.reloadAllTimelines()
         Task {
             await store.switchAccount(to: account.id, reason: .newAccount)
+            isConnecting = false
             reload()
             onSave?()
         }

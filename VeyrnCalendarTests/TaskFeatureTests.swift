@@ -200,3 +200,32 @@ struct SidebarItemTests {
         #expect(SidebarItem(storageKey: item.storageKey) == item)
     }
 }
+
+@Suite("Server address")
+struct ServerAddressTests {
+    @Test("what people type or paste becomes the base address", arguments: [
+        ("tasks.example.com", "https://tasks.example.com"),
+        ("  https://tasks.example.com/ \n", "https://tasks.example.com"),
+        ("https://tasks.example.com/api/v1", "https://tasks.example.com"),
+        ("tasks.example.com/api/v2/", "https://tasks.example.com"),
+        ("https://tasks.example.com/api", "https://tasks.example.com"),
+        ("https://tasks.example.com/login?next=1", "https://tasks.example.com"),
+        ("HTTPS://tasks.example.com", "https://tasks.example.com"),
+        ("http://192.168.1.5:3456/", "http://192.168.1.5:3456"),
+        ("192.168.1.5:3456", "http://192.168.1.5:3456"),
+        ("10.0.0.7/api/v1", "http://10.0.0.7"),
+        ("172.20.0.2:3456", "http://172.20.0.2:3456"),
+        ("172.40.0.2", "https://172.40.0.2"),
+        ("8.8.8.8", "https://8.8.8.8"),
+        ("nas.local:3456", "http://nas.local:3456"),
+        ("localhost:3456", "http://localhost:3456"),
+        ("10.example.com", "https://10.example.com"),
+        ("https://example.com/vikunja/", "https://example.com/vikunja"),
+        ("https://api.example.com", "https://api.example.com"),
+        ("", ""),
+    ])
+    func normalize(input: String, expected: String) {
+        #expect(VikunjaConfig.normalizedHost(input) == expected)
+        #expect(VikunjaConfig.normalizedHost(expected) == expected)
+    }
+}

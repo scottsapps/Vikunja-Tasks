@@ -109,9 +109,7 @@ struct AccountEditorView: View {
 
     private func save() {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedHost = host
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let trimmedHost = VikunjaConfig.normalizedHost(host)
         let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
         errorMessage = nil
 

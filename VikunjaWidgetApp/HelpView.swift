@@ -12,10 +12,12 @@ private let veyrnHelpURL = URL(string: "https://scottsapps.angstreich.net/veyrn-
 /// the bundled `help.html` on first-ever use — on any load failure. Never
 /// white-screens, even on a fresh install in airplane mode.
 struct HelpView: View {
+    /// The id of a section to open at, e.g. `getting-started`.
+    var section: String? = nil
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        HelpWebView(theme: colorScheme == .dark ? "dark" : "light")
+        HelpWebView(theme: colorScheme == .dark ? "dark" : "light", section: section)
             .onAppear { VeyrnTelemetry.signal("Help.viewed") }
             .navigationTitle("Help")
             #if os(iOS)
@@ -28,11 +30,12 @@ struct HelpView: View {
 /// shows Help before there's a `NavigationStack` to push into, on either
 /// platform, so this supplies its own chrome and Done button.
 struct HelpSheet: View {
+    var section: String? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            HelpView()
+            HelpView(section: section)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
@@ -53,11 +56,12 @@ struct HelpSheet: View {
 #if os(iOS)
 private struct HelpWebView: UIViewRepresentable {
     let theme: String
+    let section: String?
 
     func makeCoordinator() -> HelpWebCoordinator { HelpWebCoordinator() }
 
     func makeUIView(context: Context) -> WKWebView {
-        HelpWebFactory.makeWebView(theme: theme, coordinator: context.coordinator)
+        HelpWebFactory.makeWebView(theme: theme, section: section, coordinator: context.coordinator)
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
@@ -67,11 +71,12 @@ private struct HelpWebView: UIViewRepresentable {
 #else
 private struct HelpWebView: NSViewRepresentable {
     let theme: String
+    let section: String?
 
     func makeCoordinator() -> HelpWebCoordinator { HelpWebCoordinator() }
 
     func makeNSView(context: Context) -> WKWebView {
-        HelpWebFactory.makeWebView(theme: theme, coordinator: context.coordinator)
+        HelpWebFactory.makeWebView(theme: theme, section: section, coordinator: context.coordinator)
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
@@ -84,7 +89,7 @@ private struct HelpWebView: NSViewRepresentable {
 /// `*ViewRepresentable` conformance above differs — so the setup/update logic
 /// is shared here instead of duplicated per platform.
 private enum HelpWebFactory {
-    static func makeWebView(theme: String, coordinator: HelpWebCoordinator) -> WKWebView {
+    static func makeWebView(theme: String, section: String?, coordinator: HelpWebCoordinator) -> WKWebView {
         let userScript = WKUserScript(
             source: themeScript(for: theme),
             injectionTime: .atDocumentEnd,
@@ -95,12 +100,13 @@ private enum HelpWebFactory {
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = coordinator
         coordinator.lastTheme = theme
+        coordinator.section = section
 
         // Attempt the live page first so edits are visible immediately when
         // online; the coordinator falls back to the cached/bundled copy on any
         // load failure. In parallel, refresh the on-disk fallback so an offline
         // user later sees this fetch's content rather than the stale bundled seed.
-        webView.load(URLRequest(url: veyrnHelpURL))
+        webView.load(URLRequest(url: veyrnHelpURL.at(section: section)))
         HelpCache.shared.refresh(from: veyrnHelpURL)
 
         return webView
@@ -127,6 +133,7 @@ private enum HelpWebFactory {
 
 final class HelpWebCoordinator: NSObject, WKNavigationDelegate {
     var lastTheme: String = ""
+    var section: String?
     private var didFallBack = false
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -140,6 +147,14 @@ final class HelpWebCoordinator: NSObject, WKNavigationDelegate {
     private func fallBackToLocal(_ webView: WKWebView) {
         guard !didFallBack, let localURL = HelpCache.shared.cachedFileURL() else { return }
         didFallBack = true
-        webView.loadFileURL(localURL, allowingReadAccessTo: localURL.deletingLastPathComponent())
+        webView.loadFileURL(localURL.at(section: section), allowingReadAccessTo: localURL.deletingLastPathComponent())
+    }
+}
+
+private extension URL {
+    func at(section: String?) -> URL {
+        guard let section, var parts = URLComponents(url: self, resolvingAgainstBaseURL: false) else { return self }
+        parts.fragment = section
+        return parts.url ?? self
     }
 }

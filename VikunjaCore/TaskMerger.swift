@@ -16,6 +16,15 @@ enum TaskMerger {
 
         var deletedIds: Set<Int> = []
 
+        // Changes by task id, replayed onto the copies a parent holds of its
+        // subtasks once every op has been applied.
+        var changes: [Int: [(VikunjaTask) -> VikunjaTask]] = [:]
+        func change(_ op: PendingOp, _ transform: @escaping (VikunjaTask) -> VikunjaTask) {
+            guard let id = resolveId(op.ref, placeholderByClient: placeholderByClient) else { return }
+            changes[id, default: []].append(transform)
+            if let existing = byId[id] { byId[id] = transform(existing) }
+        }
+
         for op in ops {
             switch op.kind {
             case .create(let payload, let placeholderId):
@@ -25,19 +34,13 @@ enum TaskMerger {
                 byId[placeholderId] = synthesize(payload: payload, placeholderId: placeholderId)
 
             case .update(let update):
-                guard let id = resolveId(op.ref, placeholderByClient: placeholderByClient),
-                      let existing = byId[id] else { continue }
-                byId[id] = apply(update: update, to: existing, labelDirectory: labelDirectory)
+                change(op) { apply(update: update, to: $0, labelDirectory: labelDirectory) }
 
             case .complete:
-                guard let id = resolveId(op.ref, placeholderByClient: placeholderByClient),
-                      let existing = byId[id] else { continue }
-                byId[id] = setDone(existing, done: true)
+                change(op) { setDone($0, done: true) }
 
             case .reopen:
-                guard let id = resolveId(op.ref, placeholderByClient: placeholderByClient),
-                      let existing = byId[id] else { continue }
-                byId[id] = setDone(existing, done: false)
+                change(op) { setDone($0, done: false) }
 
             case .delete:
                 guard let id = resolveId(op.ref, placeholderByClient: placeholderByClient) else { continue }
@@ -82,6 +85,21 @@ enum TaskMerger {
                     child.relatedTasks = back.isEmpty ? nil : back
                     byId[childId] = child
                 }
+            }
+        }
+
+        // Without this a subtask checked off offline keeps its old state in
+        // its parent's list and progress badge.
+        if !changes.isEmpty {
+            for (id, task) in byId {
+                guard let relations = task.relatedTasks,
+                      relations.values.contains(where: { $0.contains { changes[$0.id] != nil } })
+                else { continue }
+                var task = task
+                task.relatedTasks = relations.mapValues { list in
+                    list.map { copy in (changes[copy.id] ?? []).reduce(copy) { $1($0) } }
+                }
+                byId[id] = task
             }
         }
 

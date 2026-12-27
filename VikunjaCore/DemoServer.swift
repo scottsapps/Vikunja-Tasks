@@ -345,25 +345,38 @@ enum DemoServer {
             task.merge(extra) { $1 }
             tasks.append(task)
         }
+        func note(_ text: String) -> String { "<p>" + text + "</p>" }
+        // A few of the samples are tips, so the demo shows what to try.
         let comment: StaticString = "Demo mode: sample task title"
         add(String(localized: "Send the quarterly report", comment: comment), project: 3, ["due_date": day(0), "priority": 4])
         add(String(localized: "Pick up dry cleaning", comment: comment), project: 2, ["due_date": day(0), "label_ids": [11]])
-        add(String(localized: "Call the dentist", comment: comment), project: 2, ["due_date": day(0), "label_ids": [12]])
+        add(String(localized: "Try Quick Add: type “Buy milk tomorrow @9am”", comment: comment), project: 2, [
+            "due_date": day(0),
+            "description": note(String(localized: "Choose New Task and type it just like that. Veyrn picks out the date and the reminder for you.", comment: "Demo mode: sample task notes")),
+        ])
         add(String(localized: "Water the plants", comment: comment), project: 2,
             ["due_date": day(1), "repeat_after": 3 * 86_400, "repeat_mode": 0])
         add(String(localized: "Review the homepage design", comment: comment), project: 4, ["due_date": day(1), "priority": 3])
         add(String(localized: "Plan the launch", comment: comment), project: 4, [
             "due_date": day(3),
-            "description": "<p>" + String(localized: "Agree on the date first, then work backwards.", comment: "Demo mode: sample task notes") + "</p>",
+            "description": note(String(localized: "Agree on the date first, then work backwards.", comment: "Demo mode: sample task notes")),
         ])
         add(String(localized: "Write the announcement", comment: comment), project: 4)
         add(String(localized: "Test on a phone", comment: comment), project: 4, ["done": true, "done_at": day(-1)])
         add(String(localized: "Renew the car insurance", comment: comment), project: 2,
             ["due_date": day(20), "start_date": day(10, hour: 0)])
-        add(String(localized: "Look into a standing desk", comment: comment), project: 1)
+        add(String(localized: "Open this task to see what it can hold", comment: comment), project: 1, [
+            "description": note(String(localized: "Notes, a due date, a start date, a reminder, a priority, labels, and subtasks. Try a few, then choose Save.", comment: "Demo mode: sample task notes")),
+        ])
         add(String(localized: "Book a table for Friday", comment: comment), project: 1, ["label_ids": [12]])
         add(String(localized: "Buy stamps", comment: comment), project: 2, ["done": true, "done_at": day(-1)])
         add(String(localized: "Submit expenses", comment: comment), project: 3, ["done": true, "done_at": day(-2)])
+        add(String(localized: "Delete this task, then choose Undo", comment: comment), project: 1, [
+            "description": note(String(localized: "Use the trash button at the bottom. The Undo button stays for a few seconds.", comment: "Demo mode: sample task notes")),
+        ])
+        add(String(localized: "Ready for your own tasks? Add your server in Settings", comment: comment), project: 1, [
+            "description": note(String(localized: "Go to Settings, then Accounts, to add your Vikunja server. You can delete the demo there, too.", comment: "Demo mode: sample task notes")),
+        ])
 
         return State(
             day: now, nextId: 1000, projects: projects, labels: labels, tasks: tasks,

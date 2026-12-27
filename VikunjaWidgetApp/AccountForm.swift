@@ -16,6 +16,8 @@ struct AccountFormSections: View {
     @Binding var token: String
     var errorMessage: String?
 
+    @State private var showTokenHelp = false
+
     var body: some View {
         Section {
             TextField("Account Name", text: $name, prompt: Text("Personal").asPrompt)
@@ -58,7 +60,7 @@ struct AccountFormSections: View {
             Text("Server")
         } footer: {
             if serverKind == .custom {
-                note("Your Vikunja server — without /api/v1")
+                note("The address you use to open Vikunja in a browser.")
             }
         }
 
@@ -75,6 +77,14 @@ struct AccountFormSections: View {
             VStack(alignment: .leading, spacing: 4) {
                 note("Vikunja → Profile → Settings → API Tokens")
                 note("Recommended: set a long expiration (1 year or more) and grant all permissions.")
+                Button("How do I get a token?") { showTokenHelp = true }
+                    #if os(macOS)
+                    .buttonStyle(.link)
+                    #else
+                    .buttonStyle(.borderless)
+                    #endif
+                    .font(.caption)
+                    .sheet(isPresented: $showTokenHelp) { HelpSheet(section: "getting-started") }
                 if let errorMessage {
                     Text(errorMessage)
                         .foregroundStyle(.red)

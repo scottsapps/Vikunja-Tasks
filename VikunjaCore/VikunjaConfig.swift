@@ -46,6 +46,31 @@ enum VikunjaConfig {
         defaults?.string(forKey: "vikunja_host") ?? ""
     }
 
+    /// What someone typed or pasted as their server, as the base address every
+    /// request is built on. Adds a missing scheme (http on the home
+    /// network, where servers rarely have a certificate; https everywhere else)
+    /// and drops an API or sign-in path.
+    static func normalizedHost(_ input: String) -> String {
+        var host = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !host.isEmpty else { return "" }
+        if let extra = host.firstIndex(where: { $0 == "?" || $0 == "#" }) { host = String(host[..<extra]) }
+        if let scheme = host.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) {
+            host.replaceSubrange(scheme, with: host[scheme].lowercased())
+        } else {
+            host = (isLocalNetwork(host) ? "http://" : "https://") + host
+        }
+        return host.replacingOccurrences(of: "(/api(/v[0-9]+)?|/login)?/*$", with: "",
+                                         options: [.regularExpression, .caseInsensitive])
+    }
+
+    /// `host` has no scheme; a port or path may follow the name.
+    private static func isLocalNetwork(_ host: String) -> Bool {
+        let name = host.prefix { $0 != ":" && $0 != "/" }.lowercased()
+        return !name.contains(".") || name.hasSuffix(".local") || name.range(
+            of: #"^(127|10|192\.168|169\.254|172\.(1[6-9]|2[0-9]|3[01]))(\.[0-9]{1,3}){2,3}$"#,
+            options: .regularExpression) != nil
+    }
+
     static var baseURL: String {
         let h = host
         let trimmed = h.hasSuffix("/") ? String(h.dropLast()) : h
